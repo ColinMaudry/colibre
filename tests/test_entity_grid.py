@@ -113,7 +113,7 @@ def test_entity_grid_column_defs_applies_persisted_layout():
 
 def test_build_entity_grid_has_pattern_matching_id_and_filter_only_persistence():
     grid = build_entity_grid(
-        ATTRIBUTIONS, "acheteur", "S123", "Toutes les années", [], None
+        ATTRIBUTIONS, "acheteur", "S123", "Toutes les années", [], None, menu=False
     )
     assert isinstance(grid, dag.AgGrid)
     assert grid.id == {
@@ -222,7 +222,7 @@ def test_meta_ne_desactive_jamais_au_dela_de_zero():
     (#142)."""
     meta_acheteur = _get_meta_callback("acheteur")
 
-    nb_rows, disabled, texte, titre = meta_acheteur(200_001, 5)
+    nb_rows, disabled, texte, titre = meta_acheteur(200_001, 5, "attributions")
 
     assert disabled is False
     assert "lignes" in nb_rows
@@ -249,7 +249,9 @@ def test_meta_et_export_filtre_annoncent_le_meme_format(monkeypatch):
         (EXCEL_MAX_ROWS, "xlsx", ".xlsx"),
         (EXCEL_MAX_ROWS + 1, "csv", ".csv"),
     ]:
-        _nb_rows, disabled, texte, _titre = meta_acheteur(height, height)
+        _nb_rows, disabled, texte, _titre = meta_acheteur(
+            height, height, "attributions"
+        )
         assert disabled is False
         format_annonce = "csv" if "CSV" in texte else "xlsx"
         assert format_annonce == format_attendu
@@ -265,7 +267,13 @@ def test_meta_et_export_filtre_annoncent_le_meme_format(monkeypatch):
         monkeypatch.setattr(table_module, "write_csv", fake_csv)
 
         resultat = download_filtered_acheteur(
-            1, "/acheteurs/123", "2025", "ACHETEUR 1", [None], [None]
+            1,
+            "/acheteurs/123",
+            "2025",
+            "ACHETEUR 1",
+            [None],
+            [None],
+            "attributions",
         )
 
         assert captured["used"] == format_attendu

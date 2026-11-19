@@ -331,19 +331,25 @@ _EXCEL_COLUMN_WIDTHS = {
 
 
 def write_styled_excel(df: pl.DataFrame, buffer, worksheet: str = "DECP") -> None:
-    col_widths = {
-        col: max(_EXCEL_MIN_COLUMN_WIDTH, _EXCEL_COLUMN_WIDTHS.get(col, 0))
-        for col in df.columns
-    }
+    write_styled_excel_sheets({worksheet: df}, buffer)
+
+
+def write_styled_excel_sheets(sheets: dict[str, pl.DataFrame], buffer) -> None:
+    """Classeur Excel stylé, une feuille par entrée `{nom: df}`, dans l'ordre."""
     wb = xlsxwriter.Workbook(buffer, {"default_format_properties": {"text_wrap": True}})
     try:
-        ws = wb.add_worksheet(worksheet)
-        df.write_excel(
-            workbook=wb,
-            worksheet=ws,
-            header_format=_EXCEL_HEADER_FORMAT,
-            column_widths=col_widths,
-        )
+        for worksheet, df in sheets.items():
+            col_widths = {
+                col: max(_EXCEL_MIN_COLUMN_WIDTH, _EXCEL_COLUMN_WIDTHS.get(col, 0))
+                for col in df.columns
+            }
+            ws = wb.add_worksheet(worksheet)
+            df.write_excel(
+                workbook=wb,
+                worksheet=ws,
+                header_format=_EXCEL_HEADER_FORMAT,
+                column_widths=col_widths,
+            )
     finally:
         wb.close()
 

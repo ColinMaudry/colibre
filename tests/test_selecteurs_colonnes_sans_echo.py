@@ -74,10 +74,12 @@ def test_louverture_de_la_modale_vide_la_recherche(module, cases, page):
     )
 
     cb = _module(module).update_checkboxes_from_hidden_columns
-    coches, recherche = cb(True, [])
+    # La fiche acheteur lit aussi le jeu de son menu.
+    jeu = ("attributions",) if module == "acheteur" else ()
+    coches, recherche = cb(True, [], *jeu)
     assert "ids" in coches  # les cases sont bien alimentées à l'ouverture
     assert recherche == ""
-    assert cb(False, []) == (no_update, no_update)
+    assert cb(False, [], *jeu) == (no_update, no_update)
 
 
 # Garde anti-écho du callback « cases → store » (#141). Poser `selectedRows`
@@ -119,20 +121,22 @@ def _lignes_cochees(masquees):
 def _cases_vers_store(module):
     """update_hidden_columns_from_checkboxes, ramené à (lignes, liste) → liste.
 
-    Le Tableau range ses colonnes masquées par jeu (`{cle: [colonnes]}`) et lit
-    le jeu dans la `persistence` de sa grille : on l'appelle sur les
-    attributions, avec un store à l'ancien format liste, lu comme le leur."""
+    Le Tableau et la fiche acheteur rangent leurs colonnes masquées par jeu
+    (`{cle: [colonnes]}`) et lisent le jeu affiché (`persistence` de la grille
+    du Tableau, menu de la fiche) : on les appelle sur les attributions, avec
+    un store à l'ancien format liste, lu comme le leur."""
     from dash import no_update
 
     cb = _module(module).update_hidden_columns_from_checkboxes
-    if module != "tableau":
+    jeu = {"tableau": True, "acheteur": "attributions"}
+    if module not in jeu:
         return cb
 
-    def _tableau(lignes, store):
-        resultat = cb(lignes, store, True)
+    def _par_jeu(lignes, store):
+        resultat = cb(lignes, store, jeu[module])
         return resultat if resultat is no_update else resultat["attributions"]
 
-    return _tableau
+    return _par_jeu
 
 
 @pytest.mark.parametrize("module,page", PAGES_DU_STORE)

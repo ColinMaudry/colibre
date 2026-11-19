@@ -52,17 +52,6 @@ def _export_observatoire(monkeypatch, hauteur, captured):
     return ("Observatoire", "telechargement")
 
 
-def _export_acheteur(monkeypatch, hauteur, captured):
-    from src.pages import acheteur
-
-    fake_xlsx, fake_csv = _fake_writers(captured)
-    monkeypatch.setattr(acheteur, "query_marches", lambda *a, **kw: _FakeDF(hauteur))
-    monkeypatch.setattr(acheteur, "write_styled_excel", fake_xlsx)
-    monkeypatch.setattr(acheteur, "write_csv", fake_csv)
-    acheteur.download_acheteur_data(1, "/acheteurs/123", "2025", "ACHETEUR 1")
-    return ("Acheteur", "telechargement")
-
-
 def _export_titulaire(monkeypatch, hauteur, captured):
     from src.pages import titulaire
 
@@ -87,7 +76,9 @@ def _export_filtre_acheteur(monkeypatch, hauteur, captured):
     )
     monkeypatch.setattr(table_module, "write_styled_excel", fake_xlsx)
     monkeypatch.setattr(table_module, "write_csv", fake_csv)
-    download_filtered(1, "/acheteurs/123", "2025", "ACHETEUR 1", [None], [None])
+    download_filtered(
+        1, "/acheteurs/123", "2025", "ACHETEUR 1", [None], [None], "attributions"
+    )
     return ("Acheteur", "telechargement_filtre")
 
 
@@ -96,7 +87,6 @@ def _export_filtre_acheteur(monkeypatch, hauteur, captured):
     [
         _export_tableau,
         _export_observatoire,
-        _export_acheteur,
         _export_titulaire,
         _export_filtre_acheteur,
     ],
@@ -112,6 +102,20 @@ def test_telechargement_emet_format_et_hauteur(
 
     assert captured["used"] == fmt
     assert _tuples(evenements) == [(categorie, action, fmt, hauteur)]
+
+
+@pytest.mark.parametrize("seuil, fmt", [(EXCEL_MAX_ROWS, "xlsx"), (1, "zip")])
+def test_telechargement_fiche_acheteur_emet_format_et_lignes(
+    monkeypatch, evenements, seuil, fmt
+):
+    """Téléchargement complet de la fiche : lignes des deux jeux (acheteur
+    123 : 1 attribution, 2 lignes d'appels d'offres) ; ZIP au-delà du seuil."""
+    from src.pages import acheteur
+
+    monkeypatch.setattr(acheteur, "EXCEL_MAX_ROWS", seuil)
+    acheteur.download_acheteur_data(1, "/acheteurs/123", None, "ACHETEUR 1")
+
+    assert _tuples(evenements) == [("Acheteur", "telechargement", fmt, 3)]
 
 
 def test_csv_datagouv_emet_le_total_sans_generer_de_fichier(monkeypatch, evenements):

@@ -615,4 +615,4 @@ def update_titulaire_distance_histogram(pathname, titulaire_year):
     ]
 
 
-register_entity_grid_callbacks(ATTRIBUTIONS, "titulaire")
+register_entity_grid_callbacks("titulaire", jeu_fixe=ATTRIBUTIONS)

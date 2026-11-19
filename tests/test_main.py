@@ -133,18 +133,25 @@ def test_003_tableau_download(dash_duo: DashComposite, monkeypatch, sans_abonnem
     # comme avant cette bascule.
     filtre = {"objet": {"filterType": "text", "type": "contains", "filter": "Objet"}}
 
+    # (export, préfixe du fichier) ; la fiche acheteur exporte ses deux jeux.
     outputs = [
-        download_data(1, filtre, None, None, None, True),
-        download_acheteur_data(1, "/acheteurs/123", "2025", "ACHETEUR 1"),
-        download_titulaire_data(1, "/titulaires/345", "2025", "TITULAIRE 1"),
+        (download_data(1, filtre, None, None, None, True), "decp_"),
+        (
+            download_acheteur_data(1, "/acheteurs/123", "2025", "ACHETEUR 1"),
+            "colibre_",
+        ),
+        (
+            download_titulaire_data(1, "/titulaires/345", "2025", "TITULAIRE 1"),
+            "decp_",
+        ),
     ]
-    for output in outputs:
+    for output, prefixe in outputs:
         assert isinstance(output, dict)
         for f in ["content", "filename", "type", "base64"]:
             assert f in output
         assert isinstance(output["content"], str) and len(output["content"]) > 100
         assert isinstance(output["filename"], str) and output["filename"].startswith(
-            "decp_"
+            prefixe
         )
         assert output["type"] is None
         assert output["base64"] is True
