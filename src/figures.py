@@ -13,11 +13,11 @@ import polars as pl
 from dash import MATCH, Input, State, clientside_callback, dcc, html
 from dash_extensions.javascript import Namespace
 
-from src.db import schema
+from src.datasets import ATTRIBUTIONS, JeuDeDonnees, colonnes_grille
 from src.theme import SOMBRE, current_theme
 from src.utils import logger
 from src.utils.cache import cache
-from src.utils.data import DATA_SCHEMA, DEPARTEMENTS_GEOJSON, schema_field_rows
+from src.utils.data import DEPARTEMENTS_GEOJSON, schema_field_rows
 from src.utils.table import format_number
 
 ORG_COLORS = {
@@ -1007,7 +1007,7 @@ def make_donut(
     theme: str | None = None,
 ):
     theme = _theme(theme)
-    title = DATA_SCHEMA[names_col]["title"]
+    title = ATTRIBUTIONS.data_schema[names_col]["title"]
     lff = lff.rename({names_col: title})
     lff = lff.select("uid", title)
 
@@ -1054,7 +1054,7 @@ def make_donut(
     return graph
 
 
-def make_column_picker(page: str):
+def make_column_picker(jeu: JeuDeDonnees, page: str):
     """Sélecteur de colonnes (modale « Colonnes ») : une grille AG Grid dont
     chaque ligne est une colonne du jeu de données, cochée si elle est affichée.
 
@@ -1065,10 +1065,10 @@ def make_column_picker(page: str):
     rows = [
         {
             "id": col,
-            "name": DATA_SCHEMA[col]["title"],
-            "description": DATA_SCHEMA[col]["description"],
+            "name": (meta := jeu.data_schema.get(col, {})).get("title", col),
+            "description": meta.get("description", ""),
         }
-        for col in schema.names()
+        for col in colonnes_grille(jeu)
     ]
     return html.Div(
         [
@@ -1285,7 +1285,7 @@ def ag_grid(
     grid_id: "str | dict",
     column_defs: list[dict],
     persisted_props=("filterModel", "columnState"),
-    persistence: bool = True,
+    persistence: bool | str = True,
     event_listeners: "dict | None" = None,
 ) -> "dag.AgGrid":
     """Grille AG Grid server-side (infinite) pour la page Tableau.
@@ -1383,9 +1383,7 @@ def observatoire_cards_columns() -> list[str]:
     échouer le SELECT. Même précaution que `export_dataframe` dans
     src/utils/grid.py.
     """
-    from src.db import schema
-
-    return [c for c in OBSERVATOIRE_CARDS_COLUMNS if c in schema.names()]
+    return [c for c in OBSERVATOIRE_CARDS_COLUMNS if c in ATTRIBUTIONS.schema.names()]
 
 
 def build_dashboard_cards(

@@ -3,6 +3,7 @@ import os
 import sys
 from pathlib import Path
 from shutil import rmtree
+from urllib.parse import quote
 
 # Sur les serveurs où le package est installé en mode éditable, pip peut ajouter
 # src/ à sys.path via un fichier .pth. Combiné à la racine du projet (déjà dans
@@ -30,7 +31,7 @@ from dash import (
 )
 from dash.exceptions import PreventUpdate
 from dotenv import load_dotenv
-from flask import Flask, Response, redirect, send_from_directory
+from flask import Flask, Response, redirect, request, send_from_directory
 from flask_login import current_user
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -247,6 +248,17 @@ def _redirect_a_propos_racine():
 @app.server.route("/a-propos/<path:sous_chemin>")
 def _redirect_a_propos(sous_chemin: str):
     return redirect(f"/projet/{sous_chemin}", code=301)
+
+
+# Les fiches de marché attribué sont passées de /marches/<uid> à
+# /attributions/<uid> (#152) : les anciennes URLs redirigent en 301.
+@app.server.route("/marches/<uid>")
+def _redirect_marches(uid: str):
+    query = request.query_string.decode("utf-8", "replace")
+    return redirect(
+        f"/attributions/{quote(uid, safe='')}" + (f"?{query}" if query else ""),
+        code=301,
+    )
 
 
 # 404 sur les chemins qui ne correspondent à aucune page (#125). À déclarer

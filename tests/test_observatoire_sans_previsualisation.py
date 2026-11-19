@@ -52,7 +52,7 @@ def test_le_panneau_de_filtres_porte_le_bouton_et_le_compteur():
 
 def test_export_ne_retire_plus_aucune_colonne(monkeypatch):
     from src.app import app  # noqa: F401
-    from src.db import schema
+    from src.datasets import ATTRIBUTIONS
     from src.pages import observatoire
 
     capture = {}
@@ -67,7 +67,7 @@ def test_export_ne_retire_plus_aucune_colonne(monkeypatch):
     assert resultat is not None
     dff = capture["dataframe"]
     assert isinstance(dff, pl.DataFrame)
-    assert sorted(dff.columns) == sorted(schema.names())
+    assert sorted(dff.columns) == sorted(ATTRIBUTIONS.schema.names())
 
 
 def test_le_compteur_et_le_bouton_pour_un_perimetre_non_vide():

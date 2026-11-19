@@ -8,13 +8,12 @@ lignes côté serveur (#142, passe de correction 2)."""
 
 import pytest
 
+from src.datasets import ATTRIBUTIONS
 from src.utils.frontend import EXCEL_MAX_ROWS
 
 _UN_FILTRE = {"objet": {"filterType": "text", "type": "contains", "filter": "voirie"}}
 
-_MESSAGE_DATA_GOUV = (
-    "Le jeu de données complet est téléchargé depuis data.gouv.fr au format CSV."
-)
+_MESSAGE_DATA_GOUV = "Fichier compressé (.gz) : sous Windows, l'ouvrir avec 7-Zip"
 
 
 pytestmark = pytest.mark.usefixtures("sans_abonnement")
@@ -24,7 +23,9 @@ def test_update_meta_excel_sous_le_seuil():
     from src.app import app  # noqa: F401  (instancie Dash avant les pages)
     from src.pages import tableau
 
-    nb_rows, disabled, texte, titre, href = tableau.update_meta(10, 5, _UN_FILTRE)
+    nb_rows, disabled, texte, titre, href = tableau.update_meta(
+        10, 5, _UN_FILTRE, "attributions"
+    )
 
     assert disabled is False
     assert texte == "Télécharger au format Excel"
@@ -38,7 +39,7 @@ def test_update_meta_csv_au_dela_du_seuil():
     from src.pages import tableau
 
     nb_rows, disabled, texte, titre, href = tableau.update_meta(
-        EXCEL_MAX_ROWS + 1, EXCEL_MAX_ROWS + 1, _UN_FILTRE
+        EXCEL_MAX_ROWS + 1, EXCEL_MAX_ROWS + 1, _UN_FILTRE, "attributions"
     )
 
     assert disabled is False
@@ -60,7 +61,7 @@ def test_update_meta_ne_desactive_plus_au_dela_de_65000():
     from src.pages import tableau
 
     _nb_rows, disabled, _texte, _titre, _href = tableau.update_meta(
-        70_000, 70_000, _UN_FILTRE
+        70_000, 70_000, _UN_FILTRE, "attributions"
     )
 
     assert disabled is False
@@ -71,13 +72,13 @@ def test_update_meta_filtre_vide_renvoie_vers_data_gouv_fr():
     from src.pages import tableau
 
     nb_rows, disabled, texte, titre, href = tableau.update_meta(
-        3_190_000, 3_190_000, None
+        3_190_000, 3_190_000, None, "attributions"
     )
 
     assert disabled is False
     assert texte == "Télécharger toutes les données"
     assert titre == _MESSAGE_DATA_GOUV
-    assert href == tableau.DECP_CSV_COMPLET_URL
+    assert href == ATTRIBUTIONS.url_csv_complet
     assert "lignes" in nb_rows
 
 
@@ -92,12 +93,12 @@ def test_update_meta_filtre_vide_avec_colonnes_masquees_renvoie_quand_meme_vers_
     # le renvoi, quelle que soit la sélection de colonnes par ailleurs.
     for filtre_vide in (None, {}):
         _nb_rows, disabled, texte, titre, href = tableau.update_meta(
-            3_190_000, 3_190_000, filtre_vide
+            3_190_000, 3_190_000, filtre_vide, "attributions"
         )
         assert disabled is False
         assert texte == "Télécharger toutes les données"
         assert titre == _MESSAGE_DATA_GOUV
-        assert href == tableau.DECP_CSV_COMPLET_URL
+        assert href == ATTRIBUTIONS.url_csv_complet
 
 
 def test_download_data_filtre_vide_ne_genere_rien(monkeypatch):
@@ -113,7 +114,7 @@ def test_download_data_filtre_vide_ne_genere_rien(monkeypatch):
 
     from dash import no_update
 
-    resultat = tableau.download_data(1, None, None)
+    resultat = tableau.download_data(1, None, None, None, None, True)
 
     assert resultat is no_update
     assert appels == []
@@ -136,7 +137,7 @@ def test_download_data_filtre_present_comportement_inchange(monkeypatch):
     )
     monkeypatch.setattr(tableau, "write_csv", lambda *a, **kw: appels.append("csv"))
 
-    resultat = tableau.download_data(1, _UN_FILTRE, None)
+    resultat = tableau.download_data(1, _UN_FILTRE, None, None, None, True)
 
     assert appels == ["xlsx"]
     assert resultat["filename"].endswith(".xlsx")

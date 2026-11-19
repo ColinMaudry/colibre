@@ -11,23 +11,25 @@ FM = {"objet": {"filterType": "text", "type": "contains", "filter": "test OU zzz
 
 
 def test_grille_applique_le_ou_pour_un_abonne():
+    from src.datasets import ATTRIBUTIONS
     from src.utils.grid import fetch_grid_page
 
-    assert fetch_grid_page(FM, None, 0, 20, operateurs=True)[1] == 1
-    assert fetch_grid_page(FM, None, 0, 20, operateurs=False)[1] == 0
+    assert fetch_grid_page(ATTRIBUTIONS, FM, None, 0, 20, operateurs=True)[1] == 1
+    assert fetch_grid_page(ATTRIBUTIONS, FM, None, 0, 20, operateurs=False)[1] == 0
 
 
 def test_export_coherent_avec_la_grille():
+    from src.datasets import ATTRIBUTIONS
     from src.utils.grid import export_dataframe
 
-    assert export_dataframe(FM, None, [], operateurs=True).height == 1
-    assert export_dataframe(FM, None, [], operateurs=False).height == 0
+    assert export_dataframe(ATTRIBUTIONS, FM, None, [], operateurs=True).height == 1
+    assert export_dataframe(ATTRIBUTIONS, FM, None, [], operateurs=False).height == 0
 
 
 def test_cache_des_cards_distingue_le_drapeau(tableau_mod, monkeypatch):  # noqa: F811
     params_vus = []
 
-    def faux_query_marches(**kw):
+    def faux_query_marches(_jeu, **kw):
         params_vus.append(list(kw["params"]))
         return "dff-stub"
 

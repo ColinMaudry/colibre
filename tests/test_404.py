@@ -67,13 +67,13 @@ def test_a_propos_redirige_vers_projet(client, ancien_chemin, nouveau_chemin):
 @pytest.mark.parametrize(
     "path",
     [
-        "/marches/abc",
+        "/attributions/abc",
         "/acheteurs/123",
         "/titulaires/345",
     ],
 )
 def test_pages_a_gabarit_inchangees(client, path):
-    """Les gabarits `/marches/<uid>` & co. restent servis par Dash.
+    """Les gabarits `/attributions/<uid>` & co. restent servis par Dash.
 
     `/departements/<code>` et `/departements/<code>/<type_org>/<org_id>` ne
     sont plus des gabarits Dash depuis #128 : ce sont désormais des

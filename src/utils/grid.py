@@ -2,33 +2,38 @@
 
 import polars as pl
 
-from src.db import count_marches, count_unique_marches, query_marches, schema
-from src.figures import DATA_SCHEMA
+from src.datasets import JEUX, JeuDeDonnees, colonnes_grille
+from src.db import count_marches, count_unique_marches, query_marches
 from src.utils.cache import cache
 from src.utils.query_ast import ast_to_sql, filtermodel_to_ast, sort_model_to_sql
 from src.utils.table import postprocess_page
 
+# `_cached_count` et `_cached_unique_count` reçoivent le nom de la table (et
+# non le jeu) : il fait partie de la clé de cache, qui doit rester simple.
+_JEUX_PAR_TABLE = {jeu.table: jeu for jeu in JEUX.values()}
+
 
 @cache.memoize()
-def _cached_count(where_sql: str, params: tuple) -> int:
-    """Cache le COUNT(*) sur (where_sql, params).
+def _cached_count(table: str, where_sql: str, params: tuple) -> int:
+    """Cache le COUNT(*) sur (table, where_sql, params).
 
     AG Grid envoie une requête par bloc de défilement infini ; pour un même
     filtre, tous les blocs partagent le même (where_sql, params) et donc le
     même total — inutile de recompter un COUNT(*) sur ~1,5M lignes à chaque
     bloc chargé.
     """
-    return count_marches(where_sql, params)
+    return count_marches(_JEUX_PAR_TABLE[table], where_sql, params)
 
 
 @cache.memoize()
-def _cached_unique_count(where_sql: str, params: tuple) -> int:
-    """Cache le COUNT(DISTINCT uid) sur (where_sql, params), même raison que
-    `_cached_count`."""
-    return count_unique_marches(where_sql, params)
+def _cached_unique_count(table: str, where_sql: str, params: tuple) -> int:
+    """Cache le compte d'unités distinctes sur (table, where_sql, params), même
+    raison que `_cached_count`."""
+    return count_unique_marches(_JEUX_PAR_TABLE[table], where_sql, params)
 
 
 def fetch_grid_page(
+    jeu: JeuDeDonnees,
     filter_model,
     sort_model,
     start_row: int,
@@ -38,25 +43,30 @@ def fetch_grid_page(
     *,
     operateurs: bool,
 ) -> tuple[list[dict], int, int]:
-    """Renvoie (row_data, total_count, total_unique_count) pour un bloc [start_row, end_row)."""
-    ast = filtermodel_to_ast(filter_model, schema)
-    filter_sql, filter_params = ast_to_sql(ast, schema, operateurs=operateurs)
+    """Renvoie (row_data, total_count, total_unique_count) pour un bloc [start_row, end_row).
+
+    Toutes les colonnes de `jeu.schema` sont lues, `colonnes_hors_grille`
+    comprises : la loupe en a besoin (ex. `urlAvis`).
+    """
+    ast = filtermodel_to_ast(filter_model, jeu.schema)
+    filter_sql, filter_params = ast_to_sql(ast, jeu.schema, operateurs=operateurs)
     where_sql = f"({base_where_sql}) AND ({filter_sql})"
     params = [*base_params, *filter_params]
 
-    order_by = sort_model_to_sql(sort_model, schema) or None
-    total = _cached_count(where_sql, tuple(params))
-    total_unique = _cached_unique_count(where_sql, tuple(params))
+    order_by = sort_model_to_sql(sort_model, jeu.schema) or None
+    total = _cached_count(jeu.table, where_sql, tuple(params))
+    total_unique = _cached_unique_count(jeu.table, where_sql, tuple(params))
 
     limit = max(0, end_row - start_row)
     page = query_marches(
+        jeu,
         where_sql=where_sql,
         params=params,
         order_by=order_by,
         limit=limit,
         offset=start_row,
     )
-    page = postprocess_page(page)
+    page = postprocess_page(jeu, page)
     rows = page.to_dicts()
     # Numéro de ligne absolu (position dans les résultats filtrés/triés),
     # ajouté sous le lien loupe : repère visuel pendant le défilement infini
@@ -70,6 +80,7 @@ def fetch_grid_page(
 
 
 def export_dataframe(
+    jeu: JeuDeDonnees,
     filter_model,
     sort_model,
     hidden_columns,
@@ -81,17 +92,25 @@ def export_dataframe(
     """Renvoie les lignes filtrées/triées pour l'export Excel.
 
     Colonnes masquées exclues, valeurs brutes (non post-traitées HTML).
-    `base_where_sql`/`base_params` scopent l'export à un sous-ensemble (ex. un
-    acheteur/titulaire) — combinés en `(base) AND (filtre)`, comme
-    `fetch_grid_page`. Par défaut `TRUE` → comportement inchangé pour tableau.py.
+    `colonnes_hors_grille` toujours exportées, quelles que soient les colonnes
+    masquées. `base_where_sql`/`base_params` scopent l'export à un
+    sous-ensemble (ex. un acheteur/titulaire) — combinés en `(base) AND
+    (filtre)`, comme `fetch_grid_page`. Par défaut `TRUE` → comportement
+    inchangé pour tableau.py.
     """
-    ast = filtermodel_to_ast(filter_model, schema)
-    filter_sql, filter_params = ast_to_sql(ast, schema, operateurs=operateurs)
+    ast = filtermodel_to_ast(filter_model, jeu.schema)
+    filter_sql, filter_params = ast_to_sql(ast, jeu.schema, operateurs=operateurs)
     where_sql = f"({base_where_sql}) AND ({filter_sql})"
     params = [*base_params, *filter_params]
-    order_by = sort_model_to_sql(sort_model, schema) or None
-    visible = [c for c in schema.names() if c not in set(hidden_columns or [])]
+    order_by = sort_model_to_sql(sort_model, jeu.schema) or None
+    hidden = set(hidden_columns or [])
+    visible = [
+        c
+        for c in jeu.schema.names()
+        if c in jeu.colonnes_hors_grille or c not in hidden
+    ]
     return query_marches(
+        jeu,
         where_sql=where_sql,
         params=params,
         columns=visible,
@@ -176,8 +195,8 @@ def _column_width(col: str, col_type) -> dict:
     return {"width": 190}
 
 
-def grid_column_defs(hidden_columns=None):
-    """columnDefs dérivés du schéma DuckDB.
+def grid_column_defs(jeu: JeuDeDonnees, hidden_columns=None):
+    """columnDefs dérivés du schéma DuckDB du jeu, sans `colonnes_hors_grille`.
 
     'marche' (colonne loupe ajoutée par postprocess_page) est placée en tête.
     """
@@ -193,9 +212,9 @@ def grid_column_defs(hidden_columns=None):
             "pinned": "left",
         }
     ]
-    for col in schema.names():
-        meta = DATA_SCHEMA.get(col, {})
-        col_type = schema[col]
+    for col in colonnes_grille(jeu):
+        meta = jeu.data_schema.get(col, {})
+        col_type = jeu.schema[col]
         col_def = {
             "field": col,
             "headerName": meta.get("title", col),

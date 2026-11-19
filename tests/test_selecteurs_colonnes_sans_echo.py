@@ -74,10 +74,12 @@ def test_louverture_de_la_modale_vide_la_recherche(module, cases, page):
     )
 
     cb = _module(module).update_checkboxes_from_hidden_columns
-    coches, recherche = cb(True, [])
+    # La fiche acheteur lit aussi le jeu de son menu.
+    jeu = ("attributions",) if module == "acheteur" else ()
+    coches, recherche = cb(True, [], *jeu)
     assert "ids" in coches  # les cases sont bien alimentées à l'ouverture
     assert recherche == ""
-    assert cb(False, []) == (no_update, no_update)
+    assert cb(False, [], *jeu) == (no_update, no_update)
 
 
 # Garde anti-écho du callback « cases → store » (#141). Poser `selectedRows`
@@ -101,30 +103,52 @@ def _module(nom):
     return importlib.import_module(f"src.pages.{nom}")
 
 
+def _colonnes():
+    from src.datasets import ATTRIBUTIONS, colonnes_grille
+
+    return colonnes_grille(ATTRIBUTIONS)
+
+
 def _lignes_cochees(masquees):
     """Les lignes telles qu'AG Grid les réémet (dict complet par ligne)."""
-    from src.utils.table import COLUMNS
-
     return [
         {"id": c, "name": f"titre {c}", "description": "…"}
-        for c in COLUMNS
+        for c in _colonnes()
         if c not in masquees
     ]
+
+
+def _cases_vers_store(module):
+    """update_hidden_columns_from_checkboxes, ramené à (lignes, liste) → liste.
+
+    Le Tableau et la fiche acheteur rangent leurs colonnes masquées par jeu
+    (`{cle: [colonnes]}`) et lisent le jeu affiché (`persistence` de la grille
+    du Tableau, menu de la fiche) : on les appelle sur les attributions, avec
+    un store à l'ancien format liste, lu comme le leur."""
+    from dash import no_update
+
+    cb = _module(module).update_hidden_columns_from_checkboxes
+    jeu = {"tableau": True, "acheteur": "attributions"}
+    if module not in jeu:
+        return cb
+
+    def _par_jeu(lignes, store):
+        resultat = cb(lignes, store, jeu[module])
+        return resultat if resultat is no_update else resultat["attributions"]
+
+    return _par_jeu
 
 
 @pytest.mark.parametrize("module,page", PAGES_DU_STORE)
 def test_selection_identique_au_store_nest_pas_reecrite(module, page):
     from dash import no_update
 
-    from src.utils.table import COLUMNS
-
-    masquees = [COLUMNS[1], COLUMNS[3]]
+    colonnes = _colonnes()
+    masquees = [colonnes[1], colonnes[3]]
     # Ordre différent : la comparaison porte sur l'ensemble, pas sur la liste.
-    store = [COLUMNS[3], COLUMNS[1]]
+    store = [colonnes[3], colonnes[1]]
 
-    resultat = _module(module).update_hidden_columns_from_checkboxes(
-        _lignes_cochees(masquees), store
-    )
+    resultat = _cases_vers_store(module)(_lignes_cochees(masquees), store)
 
     assert resultat is no_update
 
@@ -133,29 +157,31 @@ def test_selection_identique_au_store_nest_pas_reecrite(module, page):
 def test_store_vide_compare_au_defaut_de_la_page(module, page):
     from dash import no_update
 
-    from src.utils.table import COLUMNS, get_default_hidden_columns
+    from src.datasets import ATTRIBUTIONS
+    from src.utils.table import get_default_hidden_columns
 
-    defaut = get_default_hidden_columns(page)
-    assert defaut and len(defaut) < len(COLUMNS), (
+    colonnes = _colonnes()
+    defaut = get_default_hidden_columns(ATTRIBUTIONS, page)
+    assert defaut and len(defaut) < len(colonnes), (
         "défaut trivial : rien ne serait testé"
     )
-    cb = _module(module).update_hidden_columns_from_checkboxes
+    cb = _cases_vers_store(module)
 
     # Sélection = colonnes visibles par défaut : écho, rien à écrire.
     assert cb(_lignes_cochees(defaut), None) is no_update
     # Toute autre sélection est un vrai choix de l'utilisateur.
-    autre = [c for c in COLUMNS if c not in defaut][:1]
+    autre = [c for c in colonnes if c not in defaut][:1]
     assert cb(_lignes_cochees(autre), None) == autre
 
 
 @pytest.mark.parametrize("module,page", PAGES_DU_STORE)
 def test_selection_differente_ecrit_la_nouvelle_liste(module, page):
-    from src.utils.table import COLUMNS
+    colonnes = _colonnes()
 
-    cb = _module(module).update_hidden_columns_from_checkboxes
+    cb = _cases_vers_store(module)
 
-    assert cb(_lignes_cochees([COLUMNS[0]]), [COLUMNS[1]]) == [COLUMNS[0]]
+    assert cb(_lignes_cochees([colonnes[0]]), [colonnes[1]]) == [colonnes[0]]
     # Tout décocher est un choix explicite : toutes les colonnes masquées.
-    assert cb([], [COLUMNS[1]]) == COLUMNS
+    assert cb([], [colonnes[1]]) == colonnes
     # Tout cocher depuis un store non vide : plus rien de masqué.
-    assert cb(_lignes_cochees([]), [COLUMNS[1]]) == []
+    assert cb(_lignes_cochees([]), [colonnes[1]]) == []

@@ -198,7 +198,7 @@ def test_considerations_multi_valeurs_est_un_et(coche, attendus):
     duckdb = pytest.importorskip("duckdb")
     con = duckdb.connect()
     con.execute("""
-        CREATE TABLE decp AS SELECT * FROM (VALUES
+        CREATE TABLE attributions AS SELECT * FROM (VALUES
             ('sociale',         DATE '2025-01-01', 'Clause sociale'),
             ('critere',         DATE '2025-01-01', 'Critère social'),
             ('sociale+critere', DATE '2025-01-01', 'Clause sociale, Critère social'),
@@ -212,7 +212,9 @@ def test_considerations_multi_valeurs_est_un_et(coche, attendus):
         dashboard_marche_considerations_sociales=coche,
         operateurs=False,
     )
-    rows = con.execute(f"SELECT uid FROM decp WHERE {where_sql}", params).fetchall()
+    rows = con.execute(
+        f"SELECT uid FROM attributions WHERE {where_sql}", params
+    ).fetchall()
     assert {r[0] for r in rows} == attendus
 
 

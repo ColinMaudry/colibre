@@ -100,7 +100,7 @@ def acheteur_sans_marches(monkeypatch):
 def test_liste_rendue_cote_serveur(client):
     """Le HTML servi contient les liens, sans exécution de JavaScript."""
     body = client.get("/acheteurs/123/marches").get_data(as_text=True)
-    assert '<a href="/marches/1">' in body
+    assert '<a href="/attributions/1">' in body
     assert "Objet test" in body
 
 
@@ -124,7 +124,7 @@ def test_page_hors_limites_404(client):
 
 def test_titulaire_aussi_servi(client):
     body = client.get("/titulaires/345/marches").get_data(as_text=True)
-    assert '<a href="/marches/1">' in body
+    assert '<a href="/attributions/1">' in body
 
 
 def test_accord_singulier_sur_un_seul_marche(client):
@@ -191,7 +191,7 @@ def test_pagination_deterministe(client, acheteur_a_5_marches, monkeypatch):
     vus = []
     for page in (1, 2, 3):
         body = client.get(f"/acheteurs/999/marches?page={page}").get_data(as_text=True)
-        uids = re.findall(r'href="/marches/(uid-\d+)"', body)
+        uids = re.findall(r'href="/attributions/(uid-\d+)"', body)
         pages[page] = uids
         vus.extend(uids)
 

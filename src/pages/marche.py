@@ -5,8 +5,8 @@ import dash_bootstrap_components as dbc
 from dash import Input, Output, callback, dcc, html, register_page
 from polars import selectors as cs
 
+from src.datasets import ATTRIBUTIONS
 from src.db import query_marches
-from src.utils.data import DATA_SCHEMA
 from src.utils.seo import META_CONTENT, make_org_jsonld
 from src.utils.table import format_values, unformat_montant
 
@@ -24,7 +24,7 @@ def get_description(uid: str | None = None) -> str:
 
 register_page(
     __name__,
-    path_template="/marches/<uid>",
+    path_template="/attributions/<uid>",
     title=get_title,
     name="Marché",
     description=get_description,
@@ -91,7 +91,7 @@ def get_marche_data(url) -> tuple[dict, list]:
     marche_uid = url.split("/")[-1]
 
     # Filtre SQL côté DuckDB, puis Polars pour le post-traitement
-    dff_marche = query_marches("uid = ?", (marche_uid,))
+    dff_marche = query_marches(ATTRIBUTIONS, "uid = ?", (marche_uid,))
     if dff_marche.height == 0:
         return {}, []
 
@@ -113,7 +113,7 @@ def get_marche_data(url) -> tuple[dict, list]:
 )
 def update_marche_info(marche, titulaires):
     def make_parameter(col, bold=True):
-        column_object = DATA_SCHEMA.get(col)
+        column_object = ATTRIBUTIONS.data_schema.get(col)
         column_name = column_object.get("title") if column_object else col
 
         if marche and col in marche:
@@ -245,7 +245,7 @@ def get_marche_jsonld(marche, titulaires) -> str:
         jsonld = {
             "@context": "https://schema.org",
             "@type": "Order",
-            "@id": f"https://colibre.fr/marches/{marche.get('uid')}",
+            "@id": f"https://colibre.fr/attributions/{marche.get('uid')}",
             "name": f"{marche.get('nature')} conclu par {marche.get('acheteur_nom')} le {marche.get('dateNotification')}",
             "description": marche.get("objet"),
             "orderNumber": marche.get("uid"),

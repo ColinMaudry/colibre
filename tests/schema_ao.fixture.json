@@ -1,0 +1,137 @@
+{
+  "fields": [
+    {
+      "name": "uid",
+      "type": "string",
+      "title": "Identifiant unique",
+      "description": "Identifiant unique de l'appel d'offres et du lot, de la forme <sourceDataset>_<id>_<lotId> (sourceDataset : boamp, joue ou une plateforme de profil d'acheteur ; id : IDWEB pour boamp, numéro de publication pour joue, identifiant de la consultation pour une plateforme). Stable tant que l'avis initial (ou, à défaut, le plus ancien avis connu) de la chaîne d'avis ne change pas, pour boamp et joue."
+    },
+    {
+      "name": "id",
+      "type": "string",
+      "title": "Identifiant appel d'offres",
+      "description": "Identifiant de l'appel d'offres au sein de sa source (sourceDataset), commun à tous ses lots : pour boamp, IDWEB de l'avis initial de la chaîne d'avis (à défaut, du plus ancien avis connu) ; pour joue, numéro de publication de l'avis initial (ex. 677195-2026) ; pour une plateforme de profil d'acheteur, identifiant de la consultation sur la plateforme."
+    },
+    {
+      "name": "lotId",
+      "type": "string",
+      "title": "Identifiant du lot",
+      "description": "Numéro du lot au sein de l'appel d'offres. '0' signifie que la procédure n'est pas divisée en lots (ou que l'avis ne détaille pas ses lots)."
+    },
+    {
+      "name": "acheteur_id",
+      "type": "string",
+      "title": "SIRET acheteur",
+      "description": "Identifiant de l'établissement de l'acheteur (SIRET), référencé dans la base SIRENE de l'INSEE. Peut être nul si l'avis ne le mentionne pas et qu'il n'a pas pu être déduit."
+    },
+    {
+      "name": "acheteur_nom",
+      "type": "string",
+      "title": "Nom acheteur",
+      "description": "Nom de l'acheteur : dénomination SIRENE si le SIRET de l'acheteur est trouvé dans SIRENE, sinon nom tel que renseigné dans l'avis."
+    },
+    {
+      "name": "statut",
+      "type": "string",
+      "title": "Statut",
+      "description": "Statut de l'appel d'offres à la date du traitement. 'annule' si un avis d'annulation existe (pour une plateforme de profil d'acheteur, si la consultation a disparu de la plateforme avant sa date limite) ; 'pre-information' pour un avis de pré-information (seule date connue : la publication) ; sinon, si la date limite de réponse est renseignée : 'clos' si elle est passée, 'ouvert' sinon ; si elle est nulle : 'ouvert' si l'avis initial date de moins de 90 jours (DEAO_STATUT_DELAI_JOURS), 'clos' au-delà. Limite : un rectificatif legacy qui repousse la date limite ne la met pas à jour (texte libre), l'appel d'offres peut donc passer 'clos' à tort ; 'rectifie' et 'infosRectificatifs' permettent de le repérer.",
+      "enum": ["ouvert", "clos", "annule", "pre-information"]
+    },
+    {
+      "name": "datePublicationInitiale",
+      "type": "date",
+      "title": "Date de publication initiale",
+      "description": "Date de publication de l'avis initial, à défaut du plus ancien avis disponible."
+    },
+    {
+      "name": "dateLimiteReponse",
+      "type": "datetime",
+      "title": "Date limite de réponse",
+      "description": "Date et heure limite (fuseau Europe/Paris) de remise des offres ou des candidatures."
+    },
+    {
+      "name": "techniques",
+      "type": "array",
+      "title": "Techniques",
+      "description": "Les techniques d'achat utilisées pour l'appel d'offres (accord-cadre, système d'acquisition dynamique, etc.)."
+    },
+    {
+      "name": "rectifie",
+      "type": "boolean",
+      "title": "Rectifié",
+      "description": "Vrai si l'appel d'offres a fait l'objet d'au moins un avis rectificatif."
+    },
+    {
+      "name": "urlAvis",
+      "type": "string",
+      "title": "URL de l'avis",
+      "description": "Lien vers le dernier avis de la chaîne d'avis : boamp.fr pour la source boamp, ted.europa.eu pour la source joue."
+    },
+    {
+      "name": "objet",
+      "type": "string",
+      "title": "Objet",
+      "description": "Objet de l'appel d'offres, tel que renseigné par l'acheteur dans l'avis."
+    },
+    {
+      "name": "lotIntitule",
+      "type": "string",
+      "title": "Intitulé du lot",
+      "description": "Intitulé du lot, quand l'appel d'offres est divisé en lots."
+    },
+    {
+      "name": "sourceDataset",
+      "type": "string",
+      "title": "Source dataset",
+      "description": "Code de la source dont proviennent les données de cet appel d'offres : boamp (BOAMP, DILA), joue (Journal officiel de l'Union européenne, via TED), ou, pour une plateforme de profil d'acheteur, son nom de domaine (ex. marches.megalis.bretagne.bzh)."
+    },
+    {
+      "name": "sourceFile",
+      "type": "string",
+      "title": "Source fichier",
+      "description": "Lien vers le fichier de données ouvertes dont proviennent les données de cet appel d'offres (archive DILA pour boamp, avis XML sur ted.europa.eu pour joue)."
+    },
+    {
+      "name": "acheteur_departement_code",
+      "type": "string",
+      "title": "Département de l'acheteur (code)",
+      "description": "Code du département où se trouve l'acheteur."
+    },
+    {
+      "name": "acheteur_departement_nom",
+      "type": "string",
+      "title": "Département de l'acheteur",
+      "description": "Nom du département où se trouve l'acheteur."
+    },
+    {
+      "name": "acheteur_commune_nom",
+      "type": "string",
+      "title": "Commune de l'acheteur",
+      "description": "Nom de la commune où se trouve l'acheteur."
+    },
+    {
+      "name": "type",
+      "type": "string",
+      "title": "Type",
+      "description": "Type d'appel d'offres : fournitures, services ou travaux."
+    },
+    {
+      "name": "procedure",
+      "type": "string",
+      "title": "Procédure",
+      "description": "Le type de procédure de l'appel d'offres, selon les libellés de l'avis BOAMP."
+    },
+    {
+      "name": "montantEstime",
+      "type": "number",
+      "title": "Montant estimé",
+      "description": "Montant estimé hors-taxes de l'appel d'offres ou du lot, en euros, quand l'acheteur l'a renseigné."
+    },
+    {
+      "name": "codeCPV",
+      "type": "string",
+      "title": "Code CPV",
+      "description": "Catégorie de bien, service ou travaux achetés, selon le Vocabulaire commun pour les marchés publics (CPV)."
+    }
+  ]
+}

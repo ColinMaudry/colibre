@@ -20,7 +20,7 @@ AUTRES = ["Travaux de voirie", "Éclairage public"]
 
 def _objets(con, where, params):
     rows = con.execute(
-        f"SELECT objet FROM decp WHERE {where} ORDER BY objet", params
+        f"SELECT objet FROM attributions WHERE {where} ORDER BY objet", params
     ).fetchall()
     return sorted(r[0] for r in rows)
 
@@ -157,18 +157,18 @@ def test_filtre_nom_insensible_a_la_casse_et_aux_accents(con_objets, colonne, sa
     where, params = en_sql(analyser(saisie, True), colonne)
 
     nb = con_objets.execute(
-        f"SELECT count(*) FROM decp WHERE {where}", params
+        f"SELECT count(*) FROM attributions WHERE {where}", params
     ).fetchone()[0]
     assert (
         nb
         == con_objets.execute(
-            "SELECT count(*) FROM decp WHERE acheteur_nom IS NOT NULL"
+            "SELECT count(*) FROM attributions WHERE acheteur_nom IS NOT NULL"
         ).fetchone()[0]
     )
 
     where, params = en_sql(analyser("absent", True), colonne)
     nb = con_objets.execute(
-        f"SELECT count(*) FROM decp WHERE {where}", params
+        f"SELECT count(*) FROM attributions WHERE {where}", params
     ).fetchone()[0]
     assert nb == 0
 
@@ -178,7 +178,7 @@ def test_starts_with_et_ends_with_sur_les_noms(con_objets):
         Condition("acheteur_nom", "startsWith", "Nîmes"), SCHEMA, operateurs=True
     )
     nb = con_objets.execute(
-        f"SELECT count(*) FROM decp WHERE {where}", params
+        f"SELECT count(*) FROM attributions WHERE {where}", params
     ).fetchone()[0]
     assert nb == 9
 
@@ -186,7 +186,7 @@ def test_starts_with_et_ends_with_sur_les_noms(con_objets):
         Condition("acheteur_nom", "endsWith", "MÉTROPOLE"), SCHEMA, operateurs=True
     )
     nb = con_objets.execute(
-        f"SELECT count(*) FROM decp WHERE {where}", params
+        f"SELECT count(*) FROM attributions WHERE {where}", params
     ).fetchone()[0]
     assert nb == 9
 
@@ -197,7 +197,7 @@ def test_equals_sur_les_noms_reste_exact(con_objets):
     )
 
     nb = con_objets.execute(
-        f"SELECT count(*) FROM decp WHERE {where}", params
+        f"SELECT count(*) FROM attributions WHERE {where}", params
     ).fetchone()[0]
     assert nb == 0
 
@@ -205,6 +205,6 @@ def test_equals_sur_les_noms_reste_exact(con_objets):
         Condition("acheteur_nom", "eq", "Nîmes Métropole"), SCHEMA, operateurs=True
     )
     nb = con_objets.execute(
-        f"SELECT count(*) FROM decp WHERE {where}", params
+        f"SELECT count(*) FROM attributions WHERE {where}", params
     ).fetchone()[0]
     assert nb == 9

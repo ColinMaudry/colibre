@@ -357,6 +357,16 @@ input[type="email"] {
   order: 1;
 }
 
+/* Menu « Attributions / Appels d'offres » (Tableau, fiche acheteur) : aligné
+   à droite de la barre, après le mode d'emploi. */
+.table-toolbar #tableau-donnees-wrapper,
+.table-toolbar #acheteur-donnees-wrapper {
+  order: 2;
+  margin-left: auto;
+  margin-right: 0;
+  min-width: 190px;
+}
+
 .table-meta {
   margin: 0 0 16px 0;
   color: #666;

@@ -1,8 +1,9 @@
 """Normalisation de texte pour des filtres insensibles aux accents (#147).
 
-Une colonne filtrable listée dans `NORMALIZED_COLUMNS` est doublée, dans la table
-`decp`, d'une colonne précalculée où accents, ligatures et apostrophes
-typographiques sont ramenés à leur forme simple. La saisie est normalisée en
+Une colonne filtrable listée dans `NORMALIZED_COLUMNS` est doublée, dans les
+tables `attributions` et `appels_doffres` (si elle y figure), d'une colonne
+précalculée où accents, ligatures et apostrophes typographiques sont ramenés
+à leur forme simple. La saisie est normalisée en
 Python (`normalize_text`), la colonne en SQL (`normalize_text_sql`) : les deux
 doivent donner le même résultat.
 
@@ -12,7 +13,7 @@ Ce module n'importe rien du projet : il est utilisé par `src.db` comme par
 
 import unicodedata
 
-# Colonnes filtrables -> colonnes précalculées dans `decp`.
+# Colonnes filtrables -> colonnes précalculées dans les tables.
 NORMALIZED_COLUMNS: dict[str, str] = {
     "objet": "objet_normalise",
     "acheteur_nom": "acheteur_nom_normalise",

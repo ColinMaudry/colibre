@@ -8,10 +8,9 @@ from flask_smorest import Blueprint, abort
 from src.api import tracking
 from src.api.auth import require_token
 from src.api.filters import FilterError, build_where, parse_aggregators
+from src.datasets import ATTRIBUTIONS
 from src.db import DB_PATH, aggregate_marches, count_marches, get_cursor, query_marches
-from src.db import schema as duckdb_schema
 from src.utils import logger
-from src.utils.data import DATA_SCHEMA
 
 bp = Blueprint(
     "api_v1",
@@ -44,7 +43,7 @@ def _parse_columns():
     if not raw:
         return None
     cols = [c.strip() for c in raw.split(",") if c.strip()]
-    unknown = [c for c in cols if c not in duckdb_schema]
+    unknown = [c for c in cols if c not in ATTRIBUTIONS.schema]
     if unknown:
         abort(400, message=f"Colonnes inconnues : {unknown}")
     return cols
@@ -95,7 +94,7 @@ def health():
     périmées sans que rien ne le signale.
     """
     try:
-        get_cursor().execute("SELECT 1 FROM decp LIMIT 1").fetchone()
+        get_cursor().execute("SELECT 1 FROM attributions LIMIT 1").fetchone()
         construites_le = datetime.fromtimestamp(
             Path(DB_PATH).stat().st_mtime, tz=timezone.utc
         )
@@ -116,7 +115,7 @@ def health():
 @bp.route("/schema")
 def schema():
     """Liste des champs disponibles dans le dataset DECP (format TableSchema)."""
-    return {"fields": list(DATA_SCHEMA.values())}
+    return {"fields": list(ATTRIBUTIONS.data_schema.values())}
 
 
 @bp.route("/data")
@@ -240,8 +239,8 @@ def data():
 
     args = list(request.args.items(multi=True))
     try:
-        agg = parse_aggregators(args, duckdb_schema)
-        where_sql, params, order_sql = build_where(args, duckdb_schema)
+        agg = parse_aggregators(args, ATTRIBUTIONS.schema)
+        where_sql, params, order_sql = build_where(args, ATTRIBUTIONS.schema)
     except FilterError as e:
         abort(400, message=str(e), errors={"field": e.field})
 
@@ -252,6 +251,7 @@ def data():
                 message="`columns` ne peut pas être combiné avec une agrégation",
             )
         df = aggregate_marches(
+            ATTRIBUTIONS,
             select_sql=agg.select_sql,
             where_sql=where_sql,
             params=params,
@@ -276,6 +276,7 @@ def data():
         )
 
     df = query_marches(
+        ATTRIBUTIONS,
         where_sql=where_sql,
         params=params,
         columns=columns,
@@ -284,7 +285,7 @@ def data():
         offset=(page - 1) * page_size,
     )
 
-    total = count_marches(where_sql, params) if count_results else None
+    total = count_marches(ATTRIBUTIONS, where_sql, params) if count_results else None
     meta = {"page": page, "page_size": page_size}
     if total is not None:
         meta["total"] = total

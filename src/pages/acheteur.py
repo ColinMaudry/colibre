@@ -1,5 +1,9 @@
 import datetime
+import io
 import json
+import zipfile
+from collections.abc import Callable
+from typing import BinaryIO
 
 import dash_bootstrap_components as dbc
 import polars as pl
@@ -15,7 +19,8 @@ from dash import (
     register_page,
 )
 
-from src.db import aggregate_marches, count_marches, query_marches, schema
+from src.datasets import APPELS_DOFFRES, ATTRIBUTIONS, JEUX, jeu_depuis_cle
+from src.db import aggregate_marches, count_marches, query_marches
 from src.figures import (
     get_distance_histogram,
     get_org_location_map,
@@ -31,10 +36,12 @@ from src.utils.suivi import emettre
 from src.utils.table import (
     format_number,
     get_default_hidden_columns,
+    hidden_columns_du_jeu,
     hidden_columns_from_selection,
     selection_from_hidden_columns,
+    store_avec_hidden_columns,
     write_csv,
-    write_styled_excel,
+    write_styled_excel_sheets,
 )
 from src.utils.top_org_grid import (
     CARD_MIN_HEIGHT,
@@ -67,7 +74,16 @@ def get_description(acheteur_id: str | None = None) -> str:
 
 def _acheteur_scope(pathname: str, ach_year: str | None) -> tuple[str, list]:
     """WHERE SQL scopant les requêtes à cet acheteur (et éventuellement une année)."""
-    return entity_scope("acheteur", pathname.split("/")[-1], ach_year)
+    return entity_scope(ATTRIBUTIONS, "acheteur", pathname.split("/")[-1], ach_year)
+
+
+# Jeux de la fiche, dans l'ordre des feuilles du téléchargement complet.
+_JEUX_FICHE = (ATTRIBUTIONS, APPELS_DOFFRES)
+
+_TITRES_GRILLE = {
+    ATTRIBUTIONS.cle: "Derniers marchés publics attribués",
+    APPELS_DOFFRES.cle: "Derniers appels d'offres publiés",
+}
 
 
 register_page(
@@ -84,6 +100,12 @@ register_page(
 def layout(acheteur_id=None, **kwargs):
     return [
         dcc.Store(id="acheteur-hidden-columns", storage_type="local"),
+        # Dernier jeu choisi dans le menu de la grille, commun à toutes les
+        # fiches acheteur.
+        dcc.Store(id="acheteur-donnees-persiste", storage_type="local"),
+        # Vrai quand le menu a été posé sur les AO faute d'attribution : ce
+        # choix-là ne doit pas écraser la préférence locale.
+        dcc.Store(id="acheteur-donnees-force", data=False),
         dcc.Store(id="acheteur-total"),
         dcc.Store(id="acheteur-total-unique"),
         dcc.Store(id="entity-grid-columns-state", storage_type="local"),
@@ -213,7 +235,7 @@ def layout(acheteur_id=None, **kwargs):
                     ],
                 ),
                 # récupérer les données de l'acheteur sur l'api annuaire
-                html.H3("Derniers marchés publics attribués"),
+                html.H3(id="acheteur_grid_titre"),
                 dcc.Loading(
                     overlay_style={"visibility": "visible", "filter": "blur(2px)"},
                     id="loading-home",
@@ -244,6 +266,19 @@ def layout(acheteur_id=None, **kwargs):
                                     outline=True,
                                     size="sm",
                                 ),
+                                # Aligné à droite de la barre (cf. style.css).
+                                html.Div(
+                                    id="acheteur-donnees-wrapper",
+                                    children=dcc.Dropdown(
+                                        id="acheteur-donnees",
+                                        options=[
+                                            {"label": j.libelle, "value": j.cle}
+                                            for j in JEUX.values()
+                                        ],
+                                        clearable=False,
+                                        searchable=False,
+                                    ),
+                                ),
                             ],
                             className="table-toolbar",
                         ),
@@ -263,7 +298,9 @@ def layout(acheteur_id=None, **kwargs):
                                 ),
                                 dbc.ModalBody(
                                     id="acheteur_columns_body",
-                                    children=make_column_picker("acheteur"),
+                                    children=make_column_picker(
+                                        ATTRIBUTIONS, "acheteur"
+                                    ),
                                 ),
                                 dbc.ModalFooter(
                                     dbc.Button(
@@ -360,9 +397,9 @@ def update_acheteur_map(pathname, ach_year):
             "titulaire_latitude",
             "titulaire_nom",
         ]
-        if col in schema.names()
+        if col in ATTRIBUTIONS.schema.names()
     ]
-    dff = query_marches(where_sql, params, columns=geo_columns)
+    dff = query_marches(ATTRIBUTIONS, where_sql, params, columns=geo_columns)
     return get_org_location_map(dff, "acheteur", "acheteur_map_leaflet")
 
 
@@ -377,6 +414,7 @@ def update_acheteur_map(pathname, ach_year):
 def update_acheteur_stats(pathname, ach_year):
     where_sql, params = _acheteur_scope(pathname, ach_year)
     agg = aggregate_marches(
+        ATTRIBUTIONS,
         "COUNT(*) AS n, COUNT(DISTINCT titulaire_id) AS nb_titulaires",
         where_sql,
         params,
@@ -401,9 +439,23 @@ def update_acheteur_stats(pathname, ach_year):
     Input(component_id="acheteur_year", component_property="value"),
 )
 def update_download_button_acheteur(pathname, ach_year):
-    where_sql, params = _acheteur_scope(pathname, ach_year)
+    """Actif dès que l'un des deux jeux a des lignes ; au-delà du seuil Excel
+    dans l'un d'eux, le fichier est un ZIP de CSV (cf. export_fiche_acheteur)."""
+    acheteur_id = pathname.split("/")[-1]
+    plus_grand = max(
+        count_marches(jeu, *entity_scope(jeu, "acheteur", acheteur_id, ach_year))
+        for jeu in _JEUX_FICHE
+    )
+    if plus_grand > EXCEL_MAX_ROWS:
+        return (
+            False,
+            "Télécharger au format ZIP (CSV)",
+            "À partir de 100 000 lignes, le téléchargement se fait au format CSV "
+            "(archive ZIP contenant un fichier CSV par jeu de données), "
+            "en raison des limites du serveur.",
+        )
     download_disabled, download_text, download_title, _download_format = (
-        get_button_properties(count_marches(where_sql, params))
+        get_button_properties(plus_grand)
     )
     return download_disabled, download_text, download_title
 
@@ -452,6 +504,44 @@ def get_top_titulaires_rows(request, pathname, ach_year):
     )
 
 
+def export_fiche_acheteur(
+    acheteur_id: str, annee: str | None
+) -> tuple[str, Callable[[BinaryIO], None]]:
+    """Téléchargement complet de la fiche : (extension, écrivain).
+
+    Une feuille Excel par jeu (« Attributions », « Appels d'offres »), filtrée
+    sur l'acheteur et, si une année est choisie, sur la colonne de date du jeu.
+    Si l'une dépasse EXCEL_MAX_ROWS, un ZIP de deux CSV (`<cle du jeu>.csv`).
+    """
+    tables = [
+        (
+            jeu,
+            query_marches(
+                jeu,
+                *entity_scope(jeu, "acheteur", acheteur_id, annee),
+                order_by=jeu.tri_defaut,
+            ),
+        )
+        for jeu in _JEUX_FICHE
+    ]
+
+    if any(df.height > EXCEL_MAX_ROWS for _jeu, df in tables):
+
+        def ecrire_zip(buffer: BinaryIO) -> None:
+            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+                for jeu, df in tables:
+                    csv = io.BytesIO()
+                    write_csv(df, csv)
+                    archive.writestr(f"{jeu.cle}.csv", csv.getvalue())
+
+        return "zip", ecrire_zip
+
+    def ecrire_xlsx(buffer: BinaryIO) -> None:
+        write_styled_excel_sheets({jeu.libelle: df for jeu, df in tables}, buffer)
+
+    return "xlsx", ecrire_xlsx
+
+
 @callback(
     Output("download-data-acheteur", "data"),
     Input("btn-download-data-acheteur", "n_clicks"),
@@ -466,47 +556,81 @@ def download_acheteur_data(
     annee: str,
     acheteur_nom: str,
 ):
-    where_sql, params = _acheteur_scope(pathname, annee)
-    df_to_download = query_marches(
-        where_sql, params, order_by='"dateNotification" DESC, uid DESC'
+    acheteur_id = pathname.split("/")[-1]
+    extension, ecrire = export_fiche_acheteur(acheteur_id, annee)
+    nb_lignes = sum(
+        count_marches(jeu, *entity_scope(jeu, "acheteur", acheteur_id, annee))
+        for jeu in _JEUX_FICHE
     )
-    worksheet = "DECP" if annee in ["Toutes les années", None] else annee
-
-    if df_to_download.height > EXCEL_MAX_ROWS:
-        extension = "csv"
-
-        def to_bytes(buffer):
-            write_csv(df_to_download, buffer)
-    else:
-        extension = "xlsx"
-
-        def to_bytes(buffer):
-            write_styled_excel(df_to_download, buffer, worksheet=worksheet)
-
-    emettre("Acheteur", "telechargement", extension, df_to_download.height)
+    emettre("Acheteur", "telechargement", extension, nb_lignes)
     date = datetime.datetime.now().strftime("%Y-%m-%d_%H:%M:%S")
-    return dcc.send_bytes(to_bytes, filename=f"decp_{acheteur_nom}_{date}.{extension}")
+    return dcc.send_bytes(ecrire, filename=f"colibre_{acheteur_nom}_{date}.{extension}")
+
+
+@callback(
+    Output("acheteur-donnees", "value"),
+    Output("acheteur-donnees-force", "data"),
+    Input("acheteur_url", "pathname"),
+    State("acheteur-donnees-persiste", "data"),
+)
+def choisir_donnees_acheteur(pathname, valeur_locale):
+    """Jeu de la grille à l'ouverture de la fiche : la préférence locale, sauf
+    pour un acheteur sans attribution, ouvert sur ses appels d'offres (choix
+    marqué « forcé », pour ne pas écraser la préférence)."""
+    acheteur_id = pathname.split("/")[-1]
+    if count_marches(ATTRIBUTIONS, "acheteur_id = ?", [acheteur_id]) == 0:
+        return APPELS_DOFFRES.cle, True
+    return jeu_depuis_cle(valeur_locale).cle, False
+
+
+@callback(
+    Output("acheteur-donnees-persiste", "data"),
+    Output("acheteur-donnees-force", "data", allow_duplicate=True),
+    Input("acheteur-donnees", "value"),
+    State("acheteur-donnees-force", "data"),
+    prevent_initial_call=True,
+)
+def persister_donnees_acheteur(cle, force):
+    """Enregistre le jeu choisi, sauf l'ouverture forcée sur les AO (dont le
+    marqueur est alors consommé : les choix suivants sont enregistrés)."""
+    if force:
+        return no_update, False
+    return cle, no_update
+
+
+@callback(
+    Output("acheteur_grid_titre", "children"),
+    Output("acheteur_columns_body", "children"),
+    Input("acheteur-donnees", "value"),
+)
+def afficher_jeu_acheteur(cle):
+    """Titre de la grille et sélecteur de colonnes du jeu choisi."""
+    jeu = jeu_depuis_cle(cle)
+    return _TITRES_GRILLE[jeu.cle], make_column_picker(jeu, "acheteur")
 
 
 @callback(
     Output("acheteur-hidden-columns", "data", allow_duplicate=True),
     Input("acheteur_column_list", "selectedRows"),
     State("acheteur-hidden-columns", "data"),
+    State("acheteur-donnees", "value"),
     prevent_initial_call=True,
 )
-def update_hidden_columns_from_checkboxes(selected_rows, current_hidden):
-    hidden = hidden_columns_from_selection(selected_rows)
+def update_hidden_columns_from_checkboxes(selected_rows, store, cle):
+    jeu = jeu_depuis_cle(cle)
+    hidden = hidden_columns_from_selection(jeu, selected_rows)
+    current_hidden = hidden_columns_du_jeu(store, jeu.cle)
     # Garde anti-écho (#139, #141) : poser selectedRows depuis le serveur à
     # l'ouverture de la modale fait réémettre selectedRows par AG Grid. Si
     # l'état calculé est déjà celui du store, ne rien réécrire.
     reference = (
         current_hidden
         if current_hidden is not None
-        else get_default_hidden_columns("acheteur")
+        else get_default_hidden_columns(jeu, "acheteur")
     )
     if set(hidden) == set(reference):
         return no_update
-    return hidden
+    return store_avec_hidden_columns(store, jeu.cle, hidden)
 
 
 @callback(
@@ -516,8 +640,9 @@ def update_hidden_columns_from_checkboxes(selected_rows, current_hidden):
     Output({"type": "column-search", "page": "acheteur"}, "value"),
     Input("acheteur_columns", "is_open"),
     State("acheteur-hidden-columns", "data"),
+    State("acheteur-donnees", "value"),
 )
-def update_checkboxes_from_hidden_columns(is_open, hidden_cols):
+def update_checkboxes_from_hidden_columns(is_open, store, cle):
     """Alimente les cases à cocher à l'ouverture de la modale, et seulement là.
 
     Déclencher en permanence créerait un liage à double sens (store → cases →
@@ -533,11 +658,13 @@ def update_checkboxes_from_hidden_columns(is_open, hidden_cols):
     # None = pas encore de préférence ; [] = choix explicite de tout
     # afficher, à respecter tel quel (même distinction que la garde de
     # update_hidden_columns_from_checkboxes).
+    jeu = jeu_depuis_cle(cle)
+    hidden_cols = hidden_columns_du_jeu(store, jeu.cle)
     if hidden_cols is None:
-        hidden_cols = get_default_hidden_columns("acheteur")
+        hidden_cols = get_default_hidden_columns(jeu, "acheteur")
 
     # Coche toutes les colonnes qui ne sont PAS masquées
-    return selection_from_hidden_columns(hidden_cols), ""
+    return selection_from_hidden_columns(jeu, hidden_cols), ""
 
 
 @callback(
@@ -559,7 +686,7 @@ def toggle_acheteur_columns(click_open, click_close, is_open):
 )
 def update_acheteur_distance_histogram(pathname, ach_year):
     where_sql, params = _acheteur_scope(pathname, ach_year)
-    lff = query_marches(where_sql, params).lazy()
+    lff = query_marches(ATTRIBUTIONS, where_sql, params).lazy()
     fig = get_distance_histogram(lff)
     return make_card(
         title="Distance acheteur–titulaire",
@@ -570,4 +697,4 @@ def update_acheteur_distance_histogram(pathname, ach_year):
     )
 
 
-register_entity_grid_callbacks("acheteur")
+register_entity_grid_callbacks("acheteur", jeu_fixe=None)

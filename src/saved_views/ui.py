@@ -4,6 +4,7 @@ import dash_bootstrap_components as dbc
 from dash import dcc, html
 from unidecode import unidecode
 
+from src.datasets import jeu_depuis_table_vues
 from src.utils import DOMAIN_NAME
 
 
@@ -66,10 +67,16 @@ def saved_views_items(views) -> list:
 def _view_row(view) -> html.Div:
     view_id = view["id"]
     share_url = build_view_url(view["name"], view["token"])
+    # table_name inconnu (jeu retiré, ligne d'une autre table) : libellé vide.
+    jeu = jeu_depuis_table_vues(view["table_name"])
     return html.Div(
         className="saved-view-row d-flex align-items-center gap-2 mb-2",
         children=[
             html.Span(view["name"], className="flex-grow-1"),
+            html.Span(
+                jeu.libelle if jeu else "",
+                className="saved-view-donnees text-muted",
+            ),
             dbc.Button(
                 "Ouvrir",
                 href=share_url,
@@ -121,4 +128,11 @@ def views_table(views) -> html.Div:
                 "Créez-en une depuis le Tableau, bouton **Sauvegarder la vue**."
             )
         )
-    return html.Div([_view_row(v) for v in views])
+    entete = html.Div(
+        className="saved-view-row d-flex gap-2 mb-2 fw-bold",
+        children=[
+            html.Span("Vue", className="flex-grow-1"),
+            html.Span("Données", className="saved-view-donnees"),
+        ],
+    )
+    return html.Div([entete, *(_view_row(v) for v in views)])

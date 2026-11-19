@@ -11,7 +11,6 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 import src.app  # noqa: F401  # instancie l'app → register_page()
 from src.auth import db as auth_db
-from src.db import schema
 from src.pages import tableau
 from src.saved_views import db as saved_views_db
 from src.saved_views import resolve
@@ -58,11 +57,12 @@ def test_apply_vue_resolution_found_shows_box(users_db_path):
         "token": "abc123",
         "url": "https://test.colibre.fr/tableau?vue=abc123_ma-vue",
         "error": None,
+        "donnees": "attributions",
     }
-    fm, cs, hidden, active, feedback = tableau.apply_vue_resolution(resolution)
+    fm, cs, hidden, active, feedback = tableau.apply_vue_resolution(resolution, None)
     assert fm == resolution["filter_model"]
     assert cs == resolution["column_state"]
-    assert hidden == ["montant"]
+    assert hidden == {"attributions": ["montant"]}
     assert active == {"token": "abc123", "url": resolution["url"]}
     assert feedback == ""
 
@@ -76,8 +76,9 @@ def test_apply_vue_resolution_not_found_shows_alert(users_db_path):
         "token": None,
         "url": None,
         "error": resolve.NOT_FOUND_MESSAGE,
+        "donnees": None,
     }
-    fm, cs, hidden, active, feedback = tableau.apply_vue_resolution(resolution)
+    fm, cs, hidden, active, feedback = tableau.apply_vue_resolution(resolution, None)
     assert fm is dash.no_update
     assert cs is dash.no_update
     assert active is None
@@ -85,7 +86,7 @@ def test_apply_vue_resolution_not_found_shows_alert(users_db_path):
 
 
 def test_apply_vue_resolution_none_is_noop(users_db_path):
-    out = tableau.apply_vue_resolution(None)
+    out = tableau.apply_vue_resolution(None, None)
     assert all(v is dash.no_update for v in out)
 
 
@@ -125,7 +126,7 @@ def test_apply_saved_view_sets_active(monkeypatch, users_db_path):
     monkeypatch.setattr(tableau, "ctx", _Ctx)
     with patch.object(tableau, "current_user", _fake_user(uid)):
         out = tableau.apply_saved_view(
-            [1], [{"type": "saved-view-item", "index": view_id}]
+            [1], [{"type": "saved-view-item", "index": view_id}], None, True
         )
     # (filter_model, column_state, hidden, active-view)
     assert out[3] == {
@@ -140,7 +141,7 @@ def test_save_view_shows_box(monkeypatch, users_db_path):
     uid = _make_user()
     monkeypatch.setattr(tableau, "current_user_has_subscription", lambda: True)
     with patch.object(tableau, "current_user", _fake_user(uid)):
-        out = tableau.save_view(1, "Nouvelle", {}, [])
+        out = tableau.save_view(1, "Nouvelle", {}, [], True)
     # (is_open, feedback, refresh, active-view)
     assert out[3]["url"].endswith("_nouvelle")
 
@@ -210,28 +211,28 @@ def _vue_booleenne(monkeypatch, ast=None):
     ast = ast or And([Condition("objet", "contains", "test OU zzz")])
     query = json.dumps({"ast": ast_to_dict(ast), "columnState": []})
     token = saved_views_db.upsert(_make_user(), "tableau", "Ma vue", query)
-    return resolve.resolve_vue_param(token, schema)
+    return resolve.resolve_vue_param(token)
 
 
 def test_get_rows_vue_non_abonne(monkeypatch, users_db_path):
     res = _vue_booleenne(monkeypatch)
     req = {"filterModel": res["filter_model"], "startRow": 0, "endRow": 100}
 
-    rows, total, _ = tableau.get_rows_tableau(req, res)
+    rows, total, _ = tableau.get_rows_tableau(req, res, True)
     assert rows["rowCount"] == 1 and total == 1
 
     modifie = {"objet": {**res["filter_model"]["objet"], "filter": "test OU zzzz"}}
-    _, total, _ = tableau.get_rows_tableau({**req, "filterModel": modifie}, res)
+    _, total, _ = tableau.get_rows_tableau({**req, "filterModel": modifie}, res, True)
     assert total == 0
 
-    _, total, _ = tableau.get_rows_tableau(req, None)
+    _, total, _ = tableau.get_rows_tableau(req, None, True)
     assert total == 0
 
 
 def test_export_vue_non_abonne(monkeypatch, users_db_path):
     res = _vue_booleenne(monkeypatch)
 
-    out = tableau.download_data(1, res["filter_model"], [], 1, res)
+    out = tableau.download_data(1, res["filter_model"], [], 1, res, True)
 
     assert out["filename"].endswith(".xlsx")
     contenu = base64.b64decode(out["content"])
@@ -261,7 +262,7 @@ def test_vue_partagee_operateurs_non_abonne(dash_duo, users_db_path):
     dash_duo.wait_for_text_to_equal(".logo > h1", "colibre", timeout=6)
     dash_duo.wait_for_page(dash_duo.server_url + f"/tableau?vue={token}_ma-vue")
 
-    dash_duo.wait_for_contains_text("#nb_rows", "1 marchés (1 lignes)", timeout=15)
+    dash_duo.wait_for_contains_text("#nb_rows", "1 marché (1 ligne)", timeout=15)
     dash_duo.wait_for_contains_text("#tableau-filter-pills", "test OU zzz", timeout=10)
     assert not dash_duo.driver.find_elements(
         By.CSS_SELECTOR, "#tableau-filter-pills .filter-pills-banniere"
@@ -287,4 +288,4 @@ def test_vue_partagee_operateurs_non_abonne(dash_duo, users_db_path):
         )
 
     WebDriverWait(dash_duo.driver, 15, poll_frequency=2).until(_bandeau_visible)
-    dash_duo.wait_for_contains_text("#nb_rows", "0 marchés", timeout=10)
+    dash_duo.wait_for_contains_text("#nb_rows", "0 marché (0 ligne)", timeout=10)

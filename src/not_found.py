@@ -16,7 +16,7 @@ import os
 # à l'API privée `_path_to_page` de Dash (assumée : c'est la fonction que Dash
 # utilise lui-même pour router, donc la seule façon de renvoyer 404 exactement
 # sur ce qu'il aurait affiché comme introuvable, gabarits compris
-# (`/marches/<uid>`)).
+# (`/attributions/<uid>`)).
 from flask import Flask, request, send_from_directory
 
 from src.utils.page_meta import page_for_path

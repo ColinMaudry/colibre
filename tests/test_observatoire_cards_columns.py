@@ -14,13 +14,13 @@ import pytest
 
 def _frame(columns: list[str]) -> pl.DataFrame:
     """Deux marchés synthétiques, restreints aux colonnes demandées."""
-    from src.utils.data import DATA_SCHEMA
+    from src.datasets import ATTRIBUTIONS
 
     rows = []
     for i in (1, 2):
         row = {}
         for col in columns:
-            field_type = DATA_SCHEMA[col]["type"]
+            field_type = ATTRIBUTIONS.data_schema[col]["type"]
             if col == "uid":
                 row[col] = str(i)
             elif field_type in ("number", "integer"):
@@ -60,10 +60,12 @@ def test_cards_se_construisent_avec_les_seules_colonnes_declarees(liste):
 
 
 def test_les_colonnes_declarees_existent_dans_le_schema_du_jeu_de_donnees():
+    from src.datasets import ATTRIBUTIONS
     from src.figures import OBSERVATOIRE_CARDS_COLUMNS
-    from src.utils.data import DATA_SCHEMA
 
-    inconnues = [c for c in OBSERVATOIRE_CARDS_COLUMNS if c not in DATA_SCHEMA]
+    inconnues = [
+        c for c in OBSERVATOIRE_CARDS_COLUMNS if c not in ATTRIBUTIONS.data_schema
+    ]
 
     assert inconnues == []
 
@@ -72,13 +74,13 @@ def test_projection_restreinte_aux_colonnes_presentes_dans_duckdb():
     """tests/test.parquet ne porte qu'un sous-ensemble du schéma (ni latitude ni
     longitude, par exemple). Projeter une colonne absente de la table ferait
     échouer le SELECT : la projection doit donc s'intersecter avec la table."""
-    from src.db import schema
+    from src.datasets import ATTRIBUTIONS
     from src.figures import observatoire_cards_columns
 
     projetees = observatoire_cards_columns()
 
     assert projetees, "projection vide"
-    assert all(c in schema.names() for c in projetees)
+    assert all(c in ATTRIBUTIONS.schema.names() for c in projetees)
     assert "uid" in projetees
     assert "acheteur_latitude" not in projetees  # absente de test.parquet
 

@@ -42,7 +42,7 @@ def reset_cache(flask_app):
 
 @pytest.fixture
 def decp_synthetique(monkeypatch):
-    """Table `decp` en mémoire : 30 titulaires, l'organisation i ayant
+    """Table `attributions` en mémoire : 30 titulaires, l'organisation i ayant
     30 - i attributions (classement strictement décroissant, donc
     déterministe). La base de test partagée ne contient qu'une seule ligne :
     ni le classement, ni la pagination n'y seraient observables.
@@ -55,16 +55,19 @@ def decp_synthetique(monkeypatch):
                 f"('m{i}-{j}', 'T{i:03d}', 'Organisation {i:03d}', 'SIRET', {i})"
             )
     conn.execute(
-        "CREATE TABLE decp AS SELECT * FROM (VALUES " + ",".join(lignes) + ") AS t("
+        "CREATE TABLE attributions AS SELECT * FROM (VALUES "
+        + ",".join(lignes)
+        + ") AS t("
         "uid, titulaire_id, titulaire_nom, titulaire_typeIdentifiant, titulaire_distance)"
     )
     # Colonne précalculée par le build réel (#150), requise par les filtres
     # sur titulaire_nom.
     from src.utils.text_normalization import normalize_text_sql
 
-    conn.execute("ALTER TABLE decp ADD COLUMN titulaire_nom_normalise VARCHAR")
+    conn.execute("ALTER TABLE attributions ADD COLUMN titulaire_nom_normalise VARCHAR")
     conn.execute(
-        f"UPDATE decp SET titulaire_nom_normalise = {normalize_text_sql('titulaire_nom')}"
+        "UPDATE attributions SET titulaire_nom_normalise = "
+        f"{normalize_text_sql('titulaire_nom')}"
     )
     monkeypatch.setattr(db_module, "get_cursor", lambda: conn)
     yield conn
@@ -345,7 +348,7 @@ def test_tri_explicite_puis_id():
 
 def test_tri_sur_colonne_inconnue_ignore():
     sql = top_org_sort_sql(
-        [{"colId": "objet; DROP TABLE decp", "sort": "asc"}], "titulaire"
+        [{"colId": "objet; DROP TABLE attributions", "sort": "asc"}], "titulaire"
     )
     assert sql == '"Attributions" DESC, "titulaire_id" ASC'
 

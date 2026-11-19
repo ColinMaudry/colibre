@@ -4,11 +4,12 @@ import dash_bootstrap_components as dbc
 import polars as pl
 from dash import Input, Output, State, callback, dcc, html, register_page
 
-from src.db import count_unique_marches, schema
+from src.datasets import ATTRIBUTIONS
+from src.db import count_unique_marches
 from src.figures import client_grid
 from src.pages.projet.abonnement import abonnement_features
 from src.utils.cache import cache
-from src.utils.data import DATA_SCHEMA, DF_ACHETEURS, DF_TITULAIRES
+from src.utils.data import DF_ACHETEURS, DF_TITULAIRES
 from src.utils.search import search_org
 from src.utils.seo import META_CONTENT
 from src.utils.suivi import emettre_recherche
@@ -19,14 +20,14 @@ NAME = "Recherche"
 _STAT_STYLE = {"fontWeight": "bold", "color": "var(--primary-color-text)"}
 
 
-#: Largeurs fixes des colonnes de résultats, en pixels. Les clés d'identifiant
-#: et de nom sont données sans préfixe : les grilles acheteurs et titulaires
-#: ont la même structure, seul le préfixe des deux premières colonnes change.
+#: Largeurs fixes des colonnes de résultats, en pixels. La clé du nom est
+#: donnée sans préfixe : les grilles acheteurs et titulaires ont la même
+#: structure, seul le préfixe de la colonne du nom change.
 _RESULT_COLUMN_WIDTHS = {
-    "_id": 173,
-    "_nom": 247,
+    "_nom": 290,
     "Département": 135,
-    "Marchés": 95,
+    "Attributions": 105,
+    "Appels d'offres": 120,
 }
 
 
@@ -44,10 +45,15 @@ def _result_column_defs(dff: pl.DataFrame) -> list[dict]:
     Les largeurs sont fixes (cf. `_RESULT_COLUMN_WIDTHS`) : `flex` est donc
     absent du `defaultColDef` de la grille, sinon AG Grid étirerait les
     colonnes pour occuper toute la largeur et ignorerait ces valeurs.
+
+    Les identifiants `acheteur_id` / `titulaire_id` ne sont pas affichés
+    (le nom porte les liens) mais restent dans les données de la grille.
     """
     defs = []
     for col in dff.columns:
-        meta = DATA_SCHEMA.get(col, {})
+        if col in ("acheteur_id", "titulaire_id"):
+            continue
+        meta = ATTRIBUTIONS.data_schema.get(col, {})
         col_def = {
             "field": col,
             "headerName": meta.get("title", col),
@@ -93,7 +99,7 @@ def _vignette(nom: str, cible: str) -> html.Span:
 def _tagline_stats() -> tuple[str, str, str]:
     nb_acheteurs = format_number(round(DF_ACHETEURS.height, -3))
     nb_titulaires = format_number(round(DF_TITULAIRES.height, -3))
-    nb_marches_millions = math.floor(count_unique_marches() / 100_000) / 10
+    nb_marches_millions = math.floor(count_unique_marches(ATTRIBUTIONS) / 100_000) / 10
     unite_marches = "million" if nb_marches_millions < 2 else "millions"
     nb_marches = f"{nb_marches_millions:.1f}".replace(".", ",") + " " + unite_marches
     return nb_acheteurs, nb_titulaires, nb_marches
@@ -134,7 +140,9 @@ home_intro = html.Div(
                         html.P(
                             [
                                 "Trouvez exactement les marchés que vous cherchez grâce aux ",
-                                html.Span(len(schema.names()), style=_STAT_STYLE),
+                                html.Span(
+                                    len(ATTRIBUTIONS.schema.names()), style=_STAT_STYLE
+                                ),
                                 " colonnes filtrables du ",
                                 dcc.Link("Tableau", href="/tableau"),
                             ]

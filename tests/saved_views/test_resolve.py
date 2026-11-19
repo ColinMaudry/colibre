@@ -1,7 +1,6 @@
 import json
 
 from src.auth import db as auth_db
-from src.db import schema
 from src.saved_views import db as saved_views_db
 from src.saved_views import resolve
 from src.utils.query_ast import And, Condition, Or, ast_to_dict
@@ -28,7 +27,7 @@ def test_resolve_found_applies_view(monkeypatch, users_db_path):
     uid = _make_user()
     token = _seed_view(uid, "Mes Marchés")
 
-    out = resolve.resolve_vue_param(f"{token}_mes-marches", schema)
+    out = resolve.resolve_vue_param(f"{token}_mes-marches")
 
     assert out["found"] is True
     assert out["filter_model"] == {
@@ -46,7 +45,7 @@ def test_resolve_slug_is_ignored(monkeypatch, users_db_path):
     uid = _make_user()
     token = _seed_view(uid)
     # Slug bidon → même résolution.
-    out = resolve.resolve_vue_param(f"{token}_nimportequoi", schema)
+    out = resolve.resolve_vue_param(f"{token}_nimportequoi")
     assert out["found"] is True
     assert out["token"] == token
 
@@ -54,7 +53,7 @@ def test_resolve_slug_is_ignored(monkeypatch, users_db_path):
 def test_resolve_unknown_token_returns_error(users_db_path):
     saved_views_db.init_schema()
     _make_user()
-    out = resolve.resolve_vue_param("zzzzzz_slug", schema)
+    out = resolve.resolve_vue_param("zzzzzz_slug")
     assert out["found"] is False
     assert out["error"] == resolve.NOT_FOUND_MESSAGE
     assert out["filter_model"] is None
@@ -62,7 +61,7 @@ def test_resolve_unknown_token_returns_error(users_db_path):
 
 def test_resolve_empty_param_returns_error(users_db_path):
     saved_views_db.init_schema()
-    out = resolve.resolve_vue_param("", schema)
+    out = resolve.resolve_vue_param("")
     assert out["found"] is False
     assert out["error"] == resolve.NOT_FOUND_MESSAGE
 
@@ -72,7 +71,7 @@ def test_resolve_corrupt_query_returns_error(users_db_path):
     uid = _make_user()
     # query pré-migration (pas du JSON) → même message de repli.
     token = saved_views_db.upsert(uid, "tableau", "Vieille", "filtres=a&tris=b")
-    out = resolve.resolve_vue_param(f"{token}_vieille", schema)
+    out = resolve.resolve_vue_param(f"{token}_vieille")
     assert out["found"] is False
     assert out["error"] == resolve.NOT_FOUND_MESSAGE
 
@@ -96,11 +95,11 @@ def _ouvrir(ast=VUE):
     """Résolution telle que le store vue-resolution la contient."""
     saved_views_db.init_schema()
     token = _seed_ast(_make_user(), ast)
-    return resolve.resolve_vue_param(token, schema)
+    return resolve.resolve_vue_param(token)
 
 
 def _autorise(res, filter_model):
-    return resolve.vue_autorise_operateurs(res, filter_model, schema)
+    return resolve.vue_autorise_operateurs(res, filter_model)
 
 
 def test_vue_autorise_filtre_identique(users_db_path):
@@ -188,3 +187,52 @@ def test_vue_autorise_query_illisible(users_db_path):
     token = saved_views_db.upsert(_make_user(), "tableau", "Vieille", "objet=route")
     fm = {"objet": {"filterType": "text", "type": "contains", "filter": "route"}}
     assert _autorise({"found": True, "token": token}, fm) is False
+
+
+def test_resolve_vue_ao(users_db_path):
+    from src.datasets import APPELS_DOFFRES
+    from src.utils.query_ast import filtermodel_to_ast
+
+    saved_views_db.init_schema()
+    fm = {"statut": {"filterType": "text", "type": "equals", "filter": "ouvert"}}
+    query = json.dumps(
+        {
+            "ast": ast_to_dict(filtermodel_to_ast(fm, APPELS_DOFFRES.schema)),
+            "columnState": [],
+        }
+    )
+    token = saved_views_db.upsert(
+        _make_user(), "tableau-appels-doffres", "AO 123", query
+    )
+    res = resolve.resolve_vue_param(f"{token}_ao-123")
+    assert res["found"]
+    assert res["donnees"] == "appels-doffres"
+    assert "statut" in res["filter_model"]
+
+
+def test_resolve_vue_attributions_donnees(users_db_path):
+    saved_views_db.init_schema()
+    token = _seed_view(_make_user())
+    assert resolve.resolve_vue_param(token)["donnees"] == "attributions"
+
+
+def test_resolve_introuvable_donnees_none(users_db_path):
+    saved_views_db.init_schema()
+    assert resolve.resolve_vue_param("zzzzzz_slug")["donnees"] is None
+
+
+def test_table_vues_inconnue_vue_introuvable(users_db_path):
+    """Une vue rangée sous un `table_name` inconnu ne fait pas planter l'URL
+    publique ?vue= : elle est traitée comme introuvable."""
+    from src.datasets import jeu_depuis_table_vues
+
+    assert jeu_depuis_table_vues("table-inconnue") is None
+    saved_views_db.init_schema()
+    ast = And([Condition("objet", "contains", "route")])
+    query = json.dumps({"ast": ast_to_dict(ast), "columnState": []})
+    token = saved_views_db.upsert(_make_user(), "table-inconnue", "X", query)
+    res = resolve.resolve_vue_param(f"{token}_x")
+    assert res["found"] is False
+    assert res["error"] == resolve.NOT_FOUND_MESSAGE
+    fm = {"objet": {"filterType": "text", "type": "contains", "filter": "route"}}
+    assert resolve.vue_autorise_operateurs({"found": True, "token": token}, fm) is False

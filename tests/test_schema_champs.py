@@ -2,8 +2,9 @@
 
 import pytest
 
+from src.datasets import ATTRIBUTIONS
 from src.figures import make_schema_grid
-from src.utils.data import DATA_SCHEMA, field_type_label, schema_field_rows
+from src.utils.data import field_type_label, schema_field_rows
 from tests.helpers import walk_components
 
 
@@ -37,7 +38,7 @@ def test_schema_field_rows_exclut_la_colonne_loupe_marche():
 
 
 def test_schema_field_rows_couvre_le_schema_dans_son_ordre():
-    attendus = [nom for nom in DATA_SCHEMA if nom != "marche"]
+    attendus = [nom for nom in ATTRIBUTIONS.data_schema if nom != "marche"]
     assert [row["champ"] for row in schema_field_rows()] == attendus
 
 
@@ -53,7 +54,7 @@ def test_schema_field_rows_nom_porte_l_ancre_le_titre_gras_et_le_champ():
 
 def test_schema_field_rows_reprend_description_et_type():
     ligne = next(row for row in schema_field_rows() if row["champ"] == "montant")
-    assert ligne["description"] == DATA_SCHEMA["montant"]["description"]
+    assert ligne["description"] == ATTRIBUTIONS.data_schema["montant"]["description"]
     assert ligne["type"] == "Nombre décimal"
 
 

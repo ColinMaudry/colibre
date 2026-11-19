@@ -4,10 +4,10 @@ import re
 from typing import Literal
 
 from src.api.filters import OPERATORS, FilterError, build_where
+from src.datasets import ATTRIBUTIONS
 from src.db import aggregate_marches, count_marches, query_marches
-from src.db import schema as duckdb_schema
 from src.mcp.serialization import to_json_records
-from src.utils.data import DATA_SCHEMA, DF_ACHETEURS, DF_TITULAIRES
+from src.utils.data import DF_ACHETEURS, DF_TITULAIRES
 from src.utils.search import search_org
 
 PAGE_SIZE = 50
@@ -32,8 +32,10 @@ MARCHES_COLUMNS = [
 
 # Colonnes sélectionnables par le client : le schéma de référence (présent en
 # base) uni aux colonnes du défaut, pour que tout le défaut reste re-sélectionnable
-# même si une colonne enrichie (ex. acheteur_nom) est absente de DATA_SCHEMA.
-_FILTRABLES = tuple(name for name in DATA_SCHEMA if name in duckdb_schema)
+# même si une colonne enrichie (ex. acheteur_nom) est absente du TableSchema.
+_FILTRABLES = tuple(
+    name for name in ATTRIBUTIONS.data_schema if name in ATTRIBUTIONS.schema
+)
 SELECTABLE_COLUMNS = tuple(dict.fromkeys((*MARCHES_COLUMNS, *_FILTRABLES)))
 
 # Enum exposé dans le schéma du tool (UX : liste fermée pour l'agent/le client).
@@ -67,8 +69,8 @@ def describe_schema() -> dict:
             "titre": field.get("title"),
             "description": field.get("description"),  # inclut les énumérations
         }
-        for name, field in DATA_SCHEMA.items()
-        if name in duckdb_schema  # exclut la colonne virtuelle "marche"
+        for name, field in ATTRIBUTIONS.data_schema.items()
+        if name in ATTRIBUTIONS.schema  # exclut la colonne virtuelle "marche"
     }
     return {
         "colonnes_filtrables": colonnes,
@@ -124,7 +126,7 @@ def search_marches(
     }
     args = build_where_args(named, filtres_avances)
     try:
-        where_sql, params, order_sql = build_where(args, duckdb_schema)
+        where_sql, params, order_sql = build_where(args, ATTRIBUTIONS.schema)
     except FilterError as e:
         return {"error": str(e), "champ": e.field}
 
@@ -149,6 +151,7 @@ def search_marches(
     offset = (page - 1) * page_size
     order_by = order_sql or '"dateNotification" DESC, "uid" DESC'
     df = query_marches(
+        ATTRIBUTIONS,
         where_sql,
         params,
         columns=out_columns,
@@ -156,11 +159,11 @@ def search_marches(
         limit=page_size,
         offset=offset,
     )
-    total = count_marches(where_sql, params)
+    total = count_marches(ATTRIBUTIONS, where_sql, params)
     base = os.getenv("APP_BASE_URL", "").rstrip("/")
     marches = to_json_records(df)
     for marche in marches:
-        marche["lien"] = f"{base}/marches/{marche['uid']}"
+        marche["lien"] = f"{base}/attributions/{marche['uid']}"
     return {
         "meta": {"page": page, "page_size": page_size, "total": total},
         "marches": marches,
@@ -194,6 +197,7 @@ def search_organisations(
 
 def _org_identite(org_type: str, org_id: str) -> dict:
     df = query_marches(
+        ATTRIBUTIONS,
         where_sql=f'"{org_type}_id" = ?',
         params=[org_id],
         columns=[
@@ -227,6 +231,7 @@ def compute_org_stats(org_type: str, org_id: str) -> dict:
     identite = _org_identite(org_type, org_id)
 
     totals = aggregate_marches(
+        ATTRIBUTIONS,
         select_sql='COUNT("uid") AS nb, COALESCE(SUM("montant"), 0) AS montant_total',
         where_sql=where_sql,
         params=params,
@@ -243,6 +248,7 @@ def compute_org_stats(org_type: str, org_id: str) -> dict:
         }
 
     annuelle = aggregate_marches(
+        ATTRIBUTIONS,
         select_sql=(
             "CAST(date_part('year', \"dateNotification\") AS INTEGER) AS annee, "
             'COUNT("uid") AS nb_marches, '
@@ -254,6 +260,7 @@ def compute_org_stats(org_type: str, org_id: str) -> dict:
         order_by="annee",
     )
     top_other = aggregate_marches(
+        ATTRIBUTIONS,
         select_sql=(
             f'"{other}_id" AS id, any_value("{other}_nom") AS nom, '
             'COUNT("uid") AS nb_marches, '
@@ -266,6 +273,7 @@ def compute_org_stats(org_type: str, org_id: str) -> dict:
         limit=TOP_N,
     )
     top_cpv = aggregate_marches(
+        ATTRIBUTIONS,
         select_sql='"codeCPV" AS cpv, COUNT("uid") AS nb_marches',
         where_sql=where_sql,
         params=params,

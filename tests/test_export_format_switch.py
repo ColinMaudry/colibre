@@ -59,7 +59,7 @@ def test_download_data_uses_excel_under_threshold(monkeypatch):
     monkeypatch.setattr(tableau, "write_styled_excel", fake_xlsx)
     monkeypatch.setattr(tableau, "write_csv", fake_csv)
 
-    result = tableau.download_data(1, _UN_FILTRE, None)
+    result = tableau.download_data(1, _UN_FILTRE, None, None, None, True)
 
     assert captured["used"] == "xlsx"
     assert result["filename"].endswith(".xlsx")
@@ -80,49 +80,59 @@ def test_download_data_uses_csv_above_threshold(monkeypatch):
     monkeypatch.setattr(tableau, "write_styled_excel", fake_xlsx)
     monkeypatch.setattr(tableau, "write_csv", fake_csv)
 
-    result = tableau.download_data(1, _UN_FILTRE, None)
+    result = tableau.download_data(1, _UN_FILTRE, None, None, None, True)
 
     assert captured["used"] == "csv"
     assert result["filename"].endswith(".csv")
 
 
-# --- /acheteur : download_acheteur_data ----------------------------------
+# --- /acheteur : download_acheteur_data (deux feuilles, ou ZIP de CSV) ----
+
+
+def _fake_sheets(captured):
+    def fake_write_styled_excel_sheets(sheets, buffer):
+        captured["used"] = "xlsx"
+        captured["sheets"] = list(sheets)
+        buffer.write(b"xlsx-data")
+
+    return fake_write_styled_excel_sheets
 
 
 def test_download_acheteur_data_uses_excel_under_threshold(monkeypatch):
     from src.pages import acheteur
 
     captured = {}
-    fake_xlsx, fake_csv = _fake_writers(captured)
+    _fake_xlsx, fake_csv = _fake_writers(captured)
 
     monkeypatch.setattr(
         acheteur, "query_marches", lambda *a, **kw: _FakeDF(EXCEL_MAX_ROWS)
     )
-    monkeypatch.setattr(acheteur, "write_styled_excel", fake_xlsx)
+    monkeypatch.setattr(acheteur, "write_styled_excel_sheets", _fake_sheets(captured))
     monkeypatch.setattr(acheteur, "write_csv", fake_csv)
 
     result = acheteur.download_acheteur_data(1, "/acheteurs/123", "2025", "ACHETEUR 1")
 
     assert captured["used"] == "xlsx"
+    assert captured["sheets"] == ["Attributions", "Appels d'offres"]
     assert result["filename"].endswith(".xlsx")
 
 
-def test_download_acheteur_data_uses_csv_above_threshold(monkeypatch):
+def test_download_acheteur_data_uses_zip_above_threshold(monkeypatch):
     from src.pages import acheteur
 
     captured = {}
-    fake_xlsx, fake_csv = _fake_writers(captured)
+    _fake_xlsx, fake_csv = _fake_writers(captured)
 
     monkeypatch.setattr(
         acheteur, "query_marches", lambda *a, **kw: _FakeDF(EXCEL_MAX_ROWS + 1)
     )
-    monkeypatch.setattr(acheteur, "write_styled_excel", fake_xlsx)
+    monkeypatch.setattr(acheteur, "write_styled_excel_sheets", _fake_sheets(captured))
     monkeypatch.setattr(acheteur, "write_csv", fake_csv)
 
     result = acheteur.download_acheteur_data(1, "/acheteurs/123", "2025", "ACHETEUR 1")
 
     assert captured["used"] == "csv"
-    assert result["filename"].endswith(".csv")
+    assert result["filename"].endswith(".zip")
 
 
 # --- /titulaire : download_titulaire_data --------------------------------

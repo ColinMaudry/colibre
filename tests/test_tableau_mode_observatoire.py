@@ -12,7 +12,7 @@ def layout_str():
     from src.app import app  # noqa: F401  (instancie Dash avant les pages)
     from src.pages import tableau
 
-    return str(tableau._layout(False))
+    return str(tableau._layout(False, tableau.ATTRIBUTIONS))
 
 
 def test_la_barre_doutils_porte_linterrupteur(layout_str):
@@ -58,7 +58,7 @@ def test_mode_inactif_masque_les_cards_sans_les_recalculer(tableau_abonne):
     from dash import no_update
 
     children, classe = tableau_abonne.update_mode_observatoire_cards(
-        False, FILTRE_ACHETEUR, None
+        False, FILTRE_ACHETEUR, None, True
     )
 
     # Les cards restent montées : repasser en mode observatoire ne relance
@@ -68,7 +68,9 @@ def test_mode_inactif_masque_les_cards_sans_les_recalculer(tableau_abonne):
 
 
 def test_sans_filtre_le_mode_invite_a_en_appliquer_un(tableau_abonne):
-    children, classe = tableau_abonne.update_mode_observatoire_cards(True, None, None)
+    children, classe = tableau_abonne.update_mode_observatoire_cards(
+        True, None, None, True
+    )
 
     assert "Appliquez au moins un filtre" in str(children)
     assert "d-none" not in classe
@@ -76,7 +78,7 @@ def test_sans_filtre_le_mode_invite_a_en_appliquer_un(tableau_abonne):
 
 def test_avec_un_filtre_les_cards_de_lobservatoire_sont_affichees(tableau_abonne):
     children, classe = tableau_abonne.update_mode_observatoire_cards(
-        True, FILTRE_ACHETEUR, None
+        True, FILTRE_ACHETEUR, None, True
     )
 
     assert "d-none" not in classe
@@ -96,8 +98,12 @@ def test_le_filtre_de_la_grille_restreint_bien_les_cards(tableau_abonne):
         }
     }
 
-    avec, _ = tableau_abonne.update_mode_observatoire_cards(True, FILTRE_ACHETEUR, None)
-    sans, _ = tableau_abonne.update_mode_observatoire_cards(True, aucun_resultat, None)
+    avec, _ = tableau_abonne.update_mode_observatoire_cards(
+        True, FILTRE_ACHETEUR, None, True
+    )
+    sans, _ = tableau_abonne.update_mode_observatoire_cards(
+        True, aucun_resultat, None, True
+    )
 
     assert str(avec) != str(sans)
 
@@ -109,7 +115,7 @@ def test_le_mode_est_refuse_sans_abonnement(monkeypatch):
     monkeypatch.setattr(tableau, "current_user_has_subscription", lambda: False)
 
     children, _classe = tableau.update_mode_observatoire_cards(
-        True, FILTRE_ACHETEUR, None
+        True, FILTRE_ACHETEUR, None, True
     )
 
     assert "Résumé" not in str(children)
@@ -117,9 +123,12 @@ def test_le_mode_est_refuse_sans_abonnement(monkeypatch):
 
 
 def test_linterrupteur_est_actif_pour_un_abonne(tableau_abonne):
-    desactive, _title = tableau_abonne.toggle_mode_observatoire_control("/tableau")
+    desactive, _title, valeur = tableau_abonne.toggle_mode_observatoire_control(
+        "/tableau", True, False
+    )
 
     assert desactive is False
+    assert valeur is False
 
 
 def test_linterrupteur_est_desactive_sans_abonnement(monkeypatch):
@@ -128,9 +137,13 @@ def test_linterrupteur_est_desactive_sans_abonnement(monkeypatch):
 
     monkeypatch.setattr(tableau, "current_user_has_subscription", lambda: False)
 
-    desactive, title = tableau.toggle_mode_observatoire_control("/tableau")
+    desactive, title, valeur = tableau.toggle_mode_observatoire_control(
+        "/tableau", True, True
+    )
 
+    # Préférence locale « observatoire » ignorée sans abonnement.
     assert desactive is True
+    assert valeur is False
     assert title == "Fonctionnalité accessible en vous abonnant"
 
 
@@ -183,7 +196,7 @@ def test_un_non_abonne_a_linterrupteur_desactive_et_linfobulle():
     from src.app import app  # noqa: F401
     from src.pages import tableau
 
-    markup = str(tableau._layout(False))
+    markup = str(tableau._layout(False, tableau.ATTRIBUTIONS))
 
     assert "tableau-mode-observatoire',value=False,disabled=True" in markup.replace(
         " ", ""
@@ -195,7 +208,7 @@ def test_un_abonne_a_linterrupteur_actif_sans_infobulle():
     from src.app import app  # noqa: F401
     from src.pages import tableau
 
-    markup = str(tableau._layout(True))
+    markup = str(tableau._layout(True, tableau.ATTRIBUTIONS))
 
     assert "tableau-mode-observatoire',value=False,disabled=False" in markup.replace(
         " ", ""

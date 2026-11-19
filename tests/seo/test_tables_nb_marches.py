@@ -36,7 +36,7 @@ def test_une_ligne_par_organisme_et_departement():
     qu'une seule ligne : il ne peut donc pas, à lui seul, distinguer une
     implémentation correcte d'un bug de duplication par graphie de nom. Voir
     les tests ci-dessous, qui exercent directement la logique SQL du
-    regroupement contre une table `decp` synthétique pour combler ce trou.
+    regroupement contre une table `attributions` synthétique pour combler ce trou.
     """
     from src.db import get_cursor
 
@@ -52,7 +52,7 @@ def test_une_ligne_par_organisme_et_departement():
 
 
 def _build_decp_synthetique(conn):
-    """Crée une table `decp` minimale dans une connexion DuckDB en mémoire.
+    """Crée une table `attributions` minimale dans une connexion DuckDB en mémoire.
 
     Ne touche pas à tests/conftest.py::_TEST_DATA : cette fixture est locale
     au test et sert uniquement à exercer SQL_ACHETEURS_DEPARTEMENT /
@@ -69,7 +69,7 @@ def _build_decp_synthetique(conn):
       vérifier le tri principal (nb_marches DESC).
     """
     conn.execute(
-        "CREATE TABLE decp AS SELECT * FROM (VALUES "
+        "CREATE TABLE attributions AS SELECT * FROM (VALUES "
         "('m1', 'A1', 'Acheteur Un', '75', 'T1', 'Titulaire Un', '35'),"
         "('m2', 'A1', 'ACHETEUR UN (bis)', '75', 'T1', 'TITULAIRE UN (bis)', '35'),"
         "('m3', 'A2', 'Acheteur Deux', '75', 'T2', 'Titulaire Deux', '35'),"

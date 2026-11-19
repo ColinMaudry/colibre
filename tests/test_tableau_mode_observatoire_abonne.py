@@ -151,3 +151,46 @@ def test_un_ex_abonne_ne_restaurateur_pas_le_mode_observatoire(
 
     wrapper = driver.find_element(By.ID, "tableau-mode-wrapper")
     assert "mode-observatoire" not in wrapper.get_attribute("class")
+
+
+def test_les_appels_doffres_forcent_les_lignes_sans_oublier_la_preference(
+    dash_duo: DashComposite, compte_abonne
+):
+    """En AO, l'interrupteur est désactivé et le mode forcé à « lignes » ; la
+    préférence locale n'est pas écrasée et s'applique de nouveau au retour
+    sur les attributions (#152)."""
+    from selenium.webdriver.support.ui import WebDriverWait
+
+    from src.app import app
+    from tests.test_tableau_donnees_selenium import _choisir_donnees
+
+    dash_duo.start_server(app)
+    se_connecter(dash_duo)
+    ouvrir_le_tableau(dash_duo)
+    driver = dash_duo.driver
+    interrupteur = driver.find_element(By.ID, "tableau-mode-observatoire")
+    interrupteur.click()
+    time.sleep(2)
+
+    _choisir_donnees(dash_duo, "Appels d'offres")
+    WebDriverWait(driver, 10).until(lambda d: not interrupteur.is_enabled())
+    enveloppe = driver.find_element(By.ID, "tableau-mode-observatoire-wrapper")
+    assert (
+        enveloppe.get_attribute("title")
+        == "Pas encore disponible pour les appels d'offres"
+    )
+    wrapper = driver.find_element(By.ID, "tableau-mode-wrapper")
+    assert "mode-observatoire" not in wrapper.get_attribute("class")
+    time.sleep(1)
+    assert (
+        driver.execute_script(
+            f"return window.localStorage.getItem('{CLE_LOCALSTORAGE}');"
+        )
+        == "true"
+    )
+
+    _choisir_donnees(dash_duo, "Attributions")
+    WebDriverWait(driver, 10).until(lambda d: interrupteur.is_enabled())
+    WebDriverWait(driver, 10).until(
+        lambda d: "mode-observatoire" in wrapper.get_attribute("class")
+    )

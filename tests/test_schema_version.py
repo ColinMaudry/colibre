@@ -21,7 +21,7 @@ def _base(tmp_path: Path, version: int | None = None) -> Path:
     """Base minimale, avec ou sans table de version."""
     chemin = tmp_path / "essai.duckdb"
     with duckdb.connect(str(chemin)) as c:
-        c.execute("CREATE TABLE decp AS SELECT 1 AS x")
+        c.execute("CREATE TABLE attributions AS SELECT 1 AS x")
         if version is not None:
             c.execute(f"CREATE TABLE schema_version AS SELECT {version} AS version")
     return chemin
@@ -48,7 +48,7 @@ def test_schema_perime_force_la_reconstruction_meme_en_dev(tmp_path, monkeypatch
     """
     monkeypatch.setenv("DEVELOPMENT", "true")
     monkeypatch.delenv("REBUILD_DUCKDB", raising=False)
-    assert should_rebuild(_base(tmp_path), "peu importe") is True
+    assert should_rebuild(_base(tmp_path), ["peu importe"]) is True
 
 
 def test_la_base_construite_porte_la_version_courante():
@@ -60,3 +60,8 @@ def test_la_base_construite_porte_la_version_courante():
     with duckdb.connect(str(DB_PATH), read_only=True) as c:
         version = c.execute("SELECT version FROM schema_version").fetchone()[0]
     assert version == SCHEMA_VERSION
+
+
+def test_version_courante():
+    """5 : #152 renomme decp en attributions, ajoute appels_doffres."""
+    assert SCHEMA_VERSION == 5

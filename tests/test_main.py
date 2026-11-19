@@ -133,24 +133,32 @@ def test_003_tableau_download(dash_duo: DashComposite, monkeypatch, sans_abonnem
     # comme avant cette bascule.
     filtre = {"objet": {"filterType": "text", "type": "contains", "filter": "Objet"}}
 
+    # (export, préfixe du fichier) ; la fiche acheteur exporte ses deux jeux.
     outputs = [
-        download_data(1, filtre, None),
-        download_acheteur_data(1, "/acheteurs/123", "2025", "ACHETEUR 1"),
-        download_titulaire_data(1, "/titulaires/345", "2025", "TITULAIRE 1"),
+        (download_data(1, filtre, None, None, None, True), "decp_"),
+        (
+            download_acheteur_data(1, "/acheteurs/123", "2025", "ACHETEUR 1"),
+            "colibre_",
+        ),
+        (
+            download_titulaire_data(1, "/titulaires/345", "2025", "TITULAIRE 1"),
+            "decp_",
+        ),
     ]
-    for output in outputs:
+    for output, prefixe in outputs:
         assert isinstance(output, dict)
         for f in ["content", "filename", "type", "base64"]:
             assert f in output
         assert isinstance(output["content"], str) and len(output["content"]) > 100
         assert isinstance(output["filename"], str) and output["filename"].startswith(
-            "decp_"
+            prefixe
         )
         assert output["type"] is None
         assert output["base64"] is True
 
 
 def test_004_add_links_observatoire_acheteur():
+    from src.datasets import ATTRIBUTIONS
     from src.utils.table import add_links
 
     dff = pl.DataFrame(
@@ -159,7 +167,7 @@ def test_004_add_links_observatoire_acheteur():
             "acheteur_nom": ["ACHETEUR 1"],
         }
     )
-    result = add_links(dff)
+    result = add_links(ATTRIBUTIONS, dff)
     nom_value = result["acheteur_nom"][0]
     id_value = result["acheteur_id"][0]
 
@@ -174,6 +182,7 @@ def test_004_add_links_observatoire_acheteur():
 
 
 def test_005_add_links_observatoire_titulaire():
+    from src.datasets import ATTRIBUTIONS
     from src.utils.table import add_links
 
     dff = pl.DataFrame(
@@ -183,7 +192,7 @@ def test_005_add_links_observatoire_titulaire():
             "titulaire_typeIdentifiant": ["SIRET"],
         }
     )
-    result = add_links(dff)
+    result = add_links(ATTRIBUTIONS, dff)
     nom_value = result["titulaire_nom"][0]
     id_value = result["titulaire_id"][0]
 

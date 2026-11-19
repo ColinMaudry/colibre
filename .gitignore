@@ -15,6 +15,10 @@ build
 **/colibre.duckdb.tmp
 **/colibre.duckdb.lock
 **/schema.cache.json
+**/schema_ao.cache.json
+# Générés par tests/conftest.py
+tests/test_ao.parquet
+tests/schema_ao.cache.json
 
 # Runtime databases (never commit)
 users.sqlite

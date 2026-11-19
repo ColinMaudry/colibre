@@ -114,7 +114,8 @@ def _marches_org(org_type: str, org_id: str):
         titre_h1=f"{marches_libelle.capitalize()} {verbe} {nom}",
         chapeau=f"{_nombre(total)} {marches_libelle} {verbe} {nom}.",
         entrees=[
-            Entree(href=f"/marches/{uid}", libelle=objet or uid) for uid, objet in rows
+            Entree(href=f"/attributions/{uid}", libelle=objet or uid)
+            for uid, objet in rows
         ],
         page=page,
         pages=pages,

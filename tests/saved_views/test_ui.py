@@ -6,7 +6,7 @@ class _Row(dict):
 
 
 def _view(view_id, name, query, token="abc123"):
-    return _Row(id=view_id, name=name, query=query, token=token)
+    return _Row(id=view_id, name=name, query=query, token=token, table_name="tableau")
 
 
 def test_controls_disabled_for_non_subscriber():
@@ -111,3 +111,10 @@ def test_view_row_has_clipboard_with_url(monkeypatch):
     text = str(row)
     assert "Clipboard" in text
     assert "Copier le lien" in text
+
+
+def test_view_row_tolere_un_table_name_inconnu():
+    view = _view(1, "Vue orpheline", "q")
+    view["table_name"] = "table-disparue"
+    text = str(ui._view_row(view))
+    assert "Vue orpheline" in text

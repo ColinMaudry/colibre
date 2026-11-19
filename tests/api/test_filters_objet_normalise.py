@@ -19,7 +19,7 @@ AUTRES = ["Travaux de voirie", "Éclairage public"]
 def _objets(con, args):
     where, params, _ = build_where(args, SCHEMA)
     rows = con.execute(
-        f"SELECT objet FROM decp WHERE {where} ORDER BY objet", params
+        f"SELECT objet FROM attributions WHERE {where} ORDER BY objet", params
     ).fetchall()
     return sorted((r[0] for r in rows), key=lambda objet: (objet is None, objet or ""))
 

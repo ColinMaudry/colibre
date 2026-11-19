@@ -163,7 +163,7 @@ def test_search_marches_default_columns_and_lien(monkeypatch):
     m = result["marches"][0]
     # Toutes les colonnes du défaut + le lien
     assert set(MARCHES_COLUMNS).issubset(m.keys())
-    assert m["lien"] == f"https://colibre.fr/marches/{m['uid']}"
+    assert m["lien"] == f"https://colibre.fr/attributions/{m['uid']}"
 
 
 def test_search_marches_custom_columns_replace(monkeypatch):
@@ -200,7 +200,7 @@ def test_search_marches_lien_relative_when_base_unset(monkeypatch):
     monkeypatch.delenv("APP_BASE_URL", raising=False)
     result = search_marches(acheteur_id="123", colonnes=["objet"])
     m = result["marches"][0]
-    assert m["lien"] == f"/marches/{m['uid']}"
+    assert m["lien"] == f"/attributions/{m['uid']}"
 
 
 def test_search_marches_page_size_reflected_in_meta():
@@ -215,7 +215,7 @@ def test_search_marches_page_size_controls_limit_and_offset(monkeypatch):
 
     captured = {}
 
-    def fake_query_marches(where_sql, params, columns, order_by, limit, offset):
+    def fake_query_marches(jeu, where_sql, params, columns, order_by, limit, offset):
         captured["limit"] = limit
         captured["offset"] = offset
         return pl.DataFrame()
