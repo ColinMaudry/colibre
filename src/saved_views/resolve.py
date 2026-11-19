@@ -41,6 +41,8 @@ def resolve_vue_param(vue_param: str | None) -> dict:
     if row is None:
         return _error()
     jeu = jeu_depuis_table_vues(row["table_name"])
+    if jeu is None:
+        return _error()
     try:
         view = json.loads(row["query"])
         # AST canonique stocké par save_view (cf. spec vues sauvegardées).
@@ -98,6 +100,8 @@ def vue_autorise_operateurs(
     if row is None:
         return False
     jeu = jeu_depuis_table_vues(row["table_name"])
+    if jeu is None:
+        return False
     try:
         ast = ast_from_dict(json.loads(row["query"]).get("ast"))
         vue = ast_to_filtermodel(ast, jeu.schema)

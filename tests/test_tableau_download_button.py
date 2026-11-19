@@ -25,7 +25,9 @@ def test_update_meta_excel_sous_le_seuil():
     from src.app import app  # noqa: F401  (instancie Dash avant les pages)
     from src.pages import tableau
 
-    nb_rows, disabled, texte, titre, href = tableau.update_meta(10, 5, _UN_FILTRE)
+    nb_rows, disabled, texte, titre, href = tableau.update_meta(
+        10, 5, _UN_FILTRE, "attributions"
+    )
 
     assert disabled is False
     assert texte == "Télécharger au format Excel"
@@ -39,7 +41,7 @@ def test_update_meta_csv_au_dela_du_seuil():
     from src.pages import tableau
 
     nb_rows, disabled, texte, titre, href = tableau.update_meta(
-        EXCEL_MAX_ROWS + 1, EXCEL_MAX_ROWS + 1, _UN_FILTRE
+        EXCEL_MAX_ROWS + 1, EXCEL_MAX_ROWS + 1, _UN_FILTRE, "attributions"
     )
 
     assert disabled is False
@@ -61,7 +63,7 @@ def test_update_meta_ne_desactive_plus_au_dela_de_65000():
     from src.pages import tableau
 
     _nb_rows, disabled, _texte, _titre, _href = tableau.update_meta(
-        70_000, 70_000, _UN_FILTRE
+        70_000, 70_000, _UN_FILTRE, "attributions"
     )
 
     assert disabled is False
@@ -72,7 +74,7 @@ def test_update_meta_filtre_vide_renvoie_vers_data_gouv_fr():
     from src.pages import tableau
 
     nb_rows, disabled, texte, titre, href = tableau.update_meta(
-        3_190_000, 3_190_000, None
+        3_190_000, 3_190_000, None, "attributions"
     )
 
     assert disabled is False
@@ -93,7 +95,7 @@ def test_update_meta_filtre_vide_avec_colonnes_masquees_renvoie_quand_meme_vers_
     # le renvoi, quelle que soit la sélection de colonnes par ailleurs.
     for filtre_vide in (None, {}):
         _nb_rows, disabled, texte, titre, href = tableau.update_meta(
-            3_190_000, 3_190_000, filtre_vide
+            3_190_000, 3_190_000, filtre_vide, "attributions"
         )
         assert disabled is False
         assert texte == "Télécharger toutes les données"

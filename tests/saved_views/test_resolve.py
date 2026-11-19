@@ -219,3 +219,20 @@ def test_resolve_vue_attributions_donnees(users_db_path):
 def test_resolve_introuvable_donnees_none(users_db_path):
     saved_views_db.init_schema()
     assert resolve.resolve_vue_param("zzzzzz_slug")["donnees"] is None
+
+
+def test_table_vues_inconnue_vue_introuvable(users_db_path):
+    """Une vue rangée sous un `table_name` inconnu ne fait pas planter l'URL
+    publique ?vue= : elle est traitée comme introuvable."""
+    from src.datasets import jeu_depuis_table_vues
+
+    assert jeu_depuis_table_vues("table-inconnue") is None
+    saved_views_db.init_schema()
+    ast = And([Condition("objet", "contains", "route")])
+    query = json.dumps({"ast": ast_to_dict(ast), "columnState": []})
+    token = saved_views_db.upsert(_make_user(), "table-inconnue", "X", query)
+    res = resolve.resolve_vue_param(f"{token}_x")
+    assert res["found"] is False
+    assert res["error"] == resolve.NOT_FOUND_MESSAGE
+    fm = {"objet": {"filterType": "text", "type": "contains", "filter": "route"}}
+    assert resolve.vue_autorise_operateurs({"found": True, "token": token}, fm) is False

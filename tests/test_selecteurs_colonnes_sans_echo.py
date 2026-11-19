@@ -116,6 +116,25 @@ def _lignes_cochees(masquees):
     ]
 
 
+def _cases_vers_store(module):
+    """update_hidden_columns_from_checkboxes, ramené à (lignes, liste) → liste.
+
+    Le Tableau range ses colonnes masquées par jeu (`{cle: [colonnes]}`) et lit
+    le jeu dans la `persistence` de sa grille : on l'appelle sur les
+    attributions, avec un store à l'ancien format liste, lu comme le leur."""
+    from dash import no_update
+
+    cb = _module(module).update_hidden_columns_from_checkboxes
+    if module != "tableau":
+        return cb
+
+    def _tableau(lignes, store):
+        resultat = cb(lignes, store, True)
+        return resultat if resultat is no_update else resultat["attributions"]
+
+    return _tableau
+
+
 @pytest.mark.parametrize("module,page", PAGES_DU_STORE)
 def test_selection_identique_au_store_nest_pas_reecrite(module, page):
     from dash import no_update
@@ -125,9 +144,7 @@ def test_selection_identique_au_store_nest_pas_reecrite(module, page):
     # Ordre différent : la comparaison porte sur l'ensemble, pas sur la liste.
     store = [colonnes[3], colonnes[1]]
 
-    resultat = _module(module).update_hidden_columns_from_checkboxes(
-        _lignes_cochees(masquees), store
-    )
+    resultat = _cases_vers_store(module)(_lignes_cochees(masquees), store)
 
     assert resultat is no_update
 
@@ -144,7 +161,7 @@ def test_store_vide_compare_au_defaut_de_la_page(module, page):
     assert defaut and len(defaut) < len(colonnes), (
         "défaut trivial : rien ne serait testé"
     )
-    cb = _module(module).update_hidden_columns_from_checkboxes
+    cb = _cases_vers_store(module)
 
     # Sélection = colonnes visibles par défaut : écho, rien à écrire.
     assert cb(_lignes_cochees(defaut), None) is no_update
@@ -157,7 +174,7 @@ def test_store_vide_compare_au_defaut_de_la_page(module, page):
 def test_selection_differente_ecrit_la_nouvelle_liste(module, page):
     colonnes = _colonnes()
 
-    cb = _module(module).update_hidden_columns_from_checkboxes
+    cb = _cases_vers_store(module)
 
     assert cb(_lignes_cochees([colonnes[0]]), [colonnes[1]]) == [colonnes[0]]
     # Tout décocher est un choix explicite : toutes les colonnes masquées.

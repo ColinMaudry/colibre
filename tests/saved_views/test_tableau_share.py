@@ -57,11 +57,12 @@ def test_apply_vue_resolution_found_shows_box(users_db_path):
         "token": "abc123",
         "url": "https://test.colibre.fr/tableau?vue=abc123_ma-vue",
         "error": None,
+        "donnees": "attributions",
     }
-    fm, cs, hidden, active, feedback = tableau.apply_vue_resolution(resolution)
+    fm, cs, hidden, active, feedback = tableau.apply_vue_resolution(resolution, None)
     assert fm == resolution["filter_model"]
     assert cs == resolution["column_state"]
-    assert hidden == ["montant"]
+    assert hidden == {"attributions": ["montant"]}
     assert active == {"token": "abc123", "url": resolution["url"]}
     assert feedback == ""
 
@@ -75,8 +76,9 @@ def test_apply_vue_resolution_not_found_shows_alert(users_db_path):
         "token": None,
         "url": None,
         "error": resolve.NOT_FOUND_MESSAGE,
+        "donnees": None,
     }
-    fm, cs, hidden, active, feedback = tableau.apply_vue_resolution(resolution)
+    fm, cs, hidden, active, feedback = tableau.apply_vue_resolution(resolution, None)
     assert fm is dash.no_update
     assert cs is dash.no_update
     assert active is None
@@ -84,7 +86,7 @@ def test_apply_vue_resolution_not_found_shows_alert(users_db_path):
 
 
 def test_apply_vue_resolution_none_is_noop(users_db_path):
-    out = tableau.apply_vue_resolution(None)
+    out = tableau.apply_vue_resolution(None, None)
     assert all(v is dash.no_update for v in out)
 
 
@@ -216,14 +218,14 @@ def test_get_rows_vue_non_abonne(monkeypatch, users_db_path):
     res = _vue_booleenne(monkeypatch)
     req = {"filterModel": res["filter_model"], "startRow": 0, "endRow": 100}
 
-    rows, total, _ = tableau.get_rows_tableau(req, res)
+    rows, total, _ = tableau.get_rows_tableau(req, res, True)
     assert rows["rowCount"] == 1 and total == 1
 
     modifie = {"objet": {**res["filter_model"]["objet"], "filter": "test OU zzzz"}}
-    _, total, _ = tableau.get_rows_tableau({**req, "filterModel": modifie}, res)
+    _, total, _ = tableau.get_rows_tableau({**req, "filterModel": modifie}, res, True)
     assert total == 0
 
-    _, total, _ = tableau.get_rows_tableau(req, None)
+    _, total, _ = tableau.get_rows_tableau(req, None, True)
     assert total == 0
 
 

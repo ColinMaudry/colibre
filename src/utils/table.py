@@ -258,6 +258,28 @@ def selection_from_hidden_columns(jeu: JeuDeDonnees, hidden_columns):
     return {"ids": [col for col in colonnes_grille(jeu) if col not in hidden]}
 
 
+def hidden_columns_du_jeu(store: list | dict | None, cle: str) -> list | None:
+    """Colonnes masquées du jeu `cle` dans un store `{cle_jeu: [colonnes]}`.
+
+    None : pas encore de préférence pour ce jeu. Un store à l'ancien format
+    (liste, d'avant les appels d'offres) est celui des attributions.
+    """
+    if isinstance(store, list):
+        return store if cle == ATTRIBUTIONS.cle else None
+    return (store or {}).get(cle)
+
+
+def store_avec_hidden_columns(
+    store: list | dict | None, cle: str, hidden: list
+) -> dict:
+    """Nouveau store où les colonnes masquées du jeu `cle` valent `hidden`, les
+    autres jeux inchangés (un ancien store liste devient celui des
+    attributions)."""
+    if isinstance(store, list):
+        store = {ATTRIBUTIONS.cle: store}
+    return {**(store or {}), cle: hidden}
+
+
 def _loupe(jeu: JeuDeDonnees) -> pl.Expr:
     """Lien 🔍 de la colonne virtuelle `marche` (valeurs déjà en chaînes)."""
     if jeu is APPELS_DOFFRES:

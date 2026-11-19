@@ -12,7 +12,7 @@ def layout_str():
     from src.app import app  # noqa: F401  (instancie Dash avant les pages)
     from src.pages import tableau
 
-    return str(tableau._layout(False))
+    return str(tableau._layout(False, tableau.ATTRIBUTIONS))
 
 
 def test_la_barre_doutils_porte_linterrupteur(layout_str):
@@ -183,7 +183,7 @@ def test_un_non_abonne_a_linterrupteur_desactive_et_linfobulle():
     from src.app import app  # noqa: F401
     from src.pages import tableau
 
-    markup = str(tableau._layout(False))
+    markup = str(tableau._layout(False, tableau.ATTRIBUTIONS))
 
     assert "tableau-mode-observatoire',value=False,disabled=True" in markup.replace(
         " ", ""
@@ -195,7 +195,7 @@ def test_un_abonne_a_linterrupteur_actif_sans_infobulle():
     from src.app import app  # noqa: F401
     from src.pages import tableau
 
-    markup = str(tableau._layout(True))
+    markup = str(tableau._layout(True, tableau.ATTRIBUTIONS))
 
     assert "tableau-mode-observatoire',value=False,disabled=False" in markup.replace(
         " ", ""

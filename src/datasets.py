@@ -128,9 +128,15 @@ def jeu_depuis_cle(valeur: str | None) -> JeuDeDonnees:
     return JEUX.get(valeur or "", ATTRIBUTIONS)
 
 
-def jeu_depuis_table_vues(table_name: str) -> JeuDeDonnees:
-    """Jeu d'une vue sauvegardée, d'après sa colonne `table_name`."""
-    return next(jeu for jeu in JEUX.values() if jeu.table_vues == table_name)
+def jeu_depuis_table_vues(table_name: str) -> JeuDeDonnees | None:
+    """Jeu d'une vue sauvegardée, d'après sa colonne `table_name` ; None si
+    aucun jeu ne range ses vues sous ce nom."""
+    return next((jeu for jeu in JEUX.values() if jeu.table_vues == table_name), None)
+
+
+def jeu_depuis_persistence(valeur: bool | str) -> JeuDeDonnees:
+    """Jeu affiché par la grille du tableau, d'après sa prop `persistence`."""
+    return next(jeu for jeu in JEUX.values() if jeu.persistence == valeur)
 
 
 def colonnes_grille(jeu: JeuDeDonnees) -> list[str]:

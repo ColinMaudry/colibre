@@ -64,7 +64,7 @@ def test_modale_fermee_naecrit_rien(tableau):
     """Le callback part aussi à la fermeture : il ne doit alors rien écrire,
     sinon on réintroduit une écriture non sollicitée de `selectedRows`."""
     coches, recherche = tableau.update_checkboxes_from_hidden_columns(
-        False, ["montant"]
+        False, ["montant"], True
     )
     assert coches is no_update
     assert recherche is no_update
@@ -75,7 +75,9 @@ def test_modale_ouverte_coche_les_colonnes_visibles(tableau):
 
     colonnes = colonnes_grille(ATTRIBUTIONS)
 
-    coches, recherche = tableau.update_checkboxes_from_hidden_columns(True, ["montant"])
+    coches, recherche = tableau.update_checkboxes_from_hidden_columns(
+        True, ["montant"], True
+    )
 
     assert coches == {"ids": [c for c in colonnes if c != "montant"]}
     # La grille recréée à l'ouverture n'a pas de filtre rapide : le champ de
@@ -94,7 +96,7 @@ def test_aucune_preference_retombe_sur_le_defaut(tableau):
     colonnes = colonnes_grille(ATTRIBUTIONS)
     defaut = get_default_hidden_columns(ATTRIBUTIONS, "tableau")
 
-    coches, _recherche = tableau.update_checkboxes_from_hidden_columns(True, None)
+    coches, _recherche = tableau.update_checkboxes_from_hidden_columns(True, None, True)
 
     assert defaut, "le défaut du Tableau masque des colonnes : sinon rien n'est testé"
     assert coches == {"ids": [c for c in colonnes if c not in defaut]}
@@ -103,6 +105,6 @@ def test_aucune_preference_retombe_sur_le_defaut(tableau):
 def test_liste_vide_affiche_toutes_les_colonnes(tableau):
     from src.datasets import ATTRIBUTIONS, colonnes_grille
 
-    coches, _recherche = tableau.update_checkboxes_from_hidden_columns(True, [])
+    coches, _recherche = tableau.update_checkboxes_from_hidden_columns(True, [], True)
 
     assert coches == {"ids": colonnes_grille(ATTRIBUTIONS)}

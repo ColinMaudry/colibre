@@ -1,7 +1,7 @@
 import json
 import os
 from datetime import datetime
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode
 
 import dash_bootstrap_components as dbc
 from dash import (
@@ -20,7 +20,14 @@ from dash import (
 )
 from flask_login import current_user
 
-from src.datasets import ATTRIBUTIONS, compteur
+from src.datasets import (
+    ATTRIBUTIONS,
+    JEUX,
+    JeuDeDonnees,
+    compteur,
+    jeu_depuis_cle,
+    jeu_depuis_persistence,
+)
 from src.db import query_marches
 from src.figures import (
     ag_grid,
@@ -53,8 +60,10 @@ from src.utils.seo import META_CONTENT
 from src.utils.suivi import emettre
 from src.utils.table import (
     get_default_hidden_columns,
+    hidden_columns_du_jeu,
     hidden_columns_from_selection,
     selection_from_hidden_columns,
+    store_avec_hidden_columns,
     write_csv,
     write_styled_excel,
 )
@@ -107,17 +116,20 @@ _SHARE_DRIFT_LISTENERS = {
     "sortChanged": ["hideShareOnUserAction(params)"],
 }
 
-DATATABLE = html.Div(
-    id="tableau-grid-wrapper",
-    className="marches_table",
-    children=ag_grid(
-        "tableau_grid",
-        grid_column_defs(
-            ATTRIBUTIONS, get_default_hidden_columns(ATTRIBUTIONS, "tableau")
+
+def _datatable(jeu: JeuDeDonnees) -> html.Div:
+    """Grille du tableau rendue pour `jeu` : sa `persistence` range les filtres
+    et les colonnes de chaque jeu sous une clé localStorage distincte."""
+    return html.Div(
+        id="tableau-grid-wrapper",
+        className="marches_table",
+        children=ag_grid(
+            "tableau_grid",
+            grid_column_defs(jeu, get_default_hidden_columns(jeu, "tableau")),
+            persistence=jeu.persistence,
+            event_listeners=_SHARE_DRIFT_LISTENERS,
         ),
-        event_listeners=_SHARE_DRIFT_LISTENERS,
-    ),
-)
+    )
 
 
 def _help_button_legend():
@@ -186,10 +198,12 @@ def _help_button_legend():
     )
 
 
-def _layout(a_un_abonnement: bool) -> list:
+def _layout(a_un_abonnement: bool, jeu: JeuDeDonnees) -> list:
     return [
         dcc.Location(id="tableau_url", refresh=False),
         dcc.Store(id="tableau-hidden-columns", storage_type="local"),
+        # Dernier jeu choisi dans le menu, restauré à la visite suivante.
+        dcc.Store(id="tableau-donnees-persiste", storage_type="local"),
         # Choix du mode d'affichage (lignes ⇄ observatoire) persisté entre visites.
         dcc.Store(id="tableau-mode-observatoire-persiste", storage_type="local"),
         # Ordre des cards du mode observatoire (#107). Même table, même clé
@@ -535,6 +549,20 @@ def _layout(a_un_abonnement: bool) -> list:
                                         ),
                                     ],
                                 ),
+                                # Aligné à droite de la barre (cf. style.css).
+                                html.Div(
+                                    id="tableau-donnees-wrapper",
+                                    children=dcc.Dropdown(
+                                        id="tableau-donnees",
+                                        options=[
+                                            {"label": j.libelle, "value": j.cle}
+                                            for j in JEUX.values()
+                                        ],
+                                        value=jeu.cle,
+                                        clearable=False,
+                                        searchable=False,
+                                    ),
+                                ),
                             ],
                             className="table-toolbar",
                         ),
@@ -595,9 +623,7 @@ def _layout(a_un_abonnement: bool) -> list:
                                 ),
                                 dbc.ModalBody(
                                     id="tableau_columns_body",
-                                    children=make_column_picker(
-                                        ATTRIBUTIONS, "tableau"
-                                    ),
+                                    children=make_column_picker(jeu, "tableau"),
                                 ),
                                 dbc.ModalFooter(
                                     dbc.Button(
@@ -614,7 +640,7 @@ def _layout(a_un_abonnement: bool) -> list:
                             scrollable=True,
                             size="xl",
                         ),
-                        DATATABLE,
+                        _datatable(jeu),
                     ],
                 ),
                 # Le bloc des cards vit HORS de `loading-home` : ce dcc.Loading enveloppe la
@@ -637,8 +663,12 @@ def _layout(a_un_abonnement: bool) -> list:
     ]
 
 
-def layout(**_):
-    return _layout(current_user_has_subscription())
+def layout(**query):
+    # Dash pages passe les paramètres d'URL en kwargs : la grille est rendue
+    # d'emblée pour le jeu de ?donnees= (ou de la vue ?vue=). Seule la valeur
+    # locale, invisible du serveur, entraîne une bascule après le rendu.
+    jeu = JEUX[resoudre_donnees("?" + urlencode(query), None)]
+    return _layout(current_user_has_subscription(), jeu)
 
 
 def _operateurs(filter_model, vue_resolution) -> bool:
@@ -656,15 +686,18 @@ def _operateurs(filter_model, vue_resolution) -> bool:
     Output("tableau-total-unique", "data"),
     Input("tableau_grid", "getRowsRequest"),
     State("vue-resolution", "data"),
+    # Le jeu de la grille fait foi : les lignes demandées correspondent aux
+    # columnDefs affichées, même pendant la bascule du menu.
+    State("tableau_grid", "persistence"),
     prevent_initial_call=True,
 )
-def get_rows_tableau(request, vue_resolution=None):
+def get_rows_tableau(request, vue_resolution, persistence):
     if request is None:
         return no_update, no_update, no_update
     filter_model = request.get("filterModel") or None
     sort_model = request.get("sortModel") or None
     rows, total, total_unique = fetch_grid_page(
-        ATTRIBUTIONS,
+        jeu_depuis_persistence(persistence),
         filter_model,
         sort_model,
         request.get("startRow", 0),
@@ -683,11 +716,12 @@ def get_rows_tableau(request, vue_resolution=None):
     Input("tableau-total", "data"),
     Input("tableau-total-unique", "data"),
     Input("tableau_grid", "filterModel"),
+    State("tableau-donnees", "value"),
 )
-def update_meta(total, total_unique, filter_model):
+def update_meta(total, total_unique, filter_model, donnees):
     total = total or 0
     total_unique = total_unique or 0
-    nb_rows = compteur(ATTRIBUTIONS, total_unique, total)
+    nb_rows = compteur(jeu_depuis_cle(donnees), total_unique, total)
     if not filter_model:
         # Aucun filtre (les colonnes masquées n'entrent pas en compte) :
         # renvoyer directement vers le CSV complet publié sur data.gouv.fr
@@ -787,37 +821,43 @@ def toggle_tableau_help(click_open, click_close, is_open):
     Output("tableau-hidden-columns", "data", allow_duplicate=True),
     Input("tableau_column_list", "selectedRows"),
     State("tableau-hidden-columns", "data"),
+    State("tableau_grid", "persistence"),
     prevent_initial_call=True,
 )
-def update_hidden_columns_from_checkboxes(selected_rows, current_hidden):
+def update_hidden_columns_from_checkboxes(selected_rows, store, persistence):
     # selected_rows == [] est un choix explicite (tout décoché), à ne pas
     # confondre avec « pas encore de préférence » (store à None) : cf.
     # apply_hidden_columns et update_checkboxes_from_hidden_columns, qui
     # distinguent aussi ce cas. Sans ce traitement uniforme, décocher/cocher
     # toutes les colonnes se faisait écraser au tour suivant.
-    hidden = hidden_columns_from_selection(ATTRIBUTIONS, selected_rows)
+    jeu = jeu_depuis_persistence(persistence)
+    hidden = hidden_columns_from_selection(jeu, selected_rows)
+    current_hidden = hidden_columns_du_jeu(store, jeu.cle)
     # Garde anti-écho (#139, #141) : poser selectedRows depuis le serveur à
     # l'ouverture de la modale fait réémettre selectedRows par AG Grid. Si
     # l'état calculé est déjà celui du store, ne rien réécrire.
     reference = (
         current_hidden
         if current_hidden is not None
-        else get_default_hidden_columns(ATTRIBUTIONS, "tableau")
+        else get_default_hidden_columns(jeu, "tableau")
     )
     if set(hidden) == set(reference):
         return no_update
-    return hidden
+    return store_avec_hidden_columns(store, jeu.cle, hidden)
 
 
 @callback(
     Output("tableau_grid", "columnDefs"),
     Input("tableau-hidden-columns", "data"),
     State("tableau_grid", "columnState"),
+    State("tableau_grid", "persistence"),
 )
-def apply_hidden_columns(hidden_columns, column_state):
+def apply_hidden_columns(store, column_state, persistence):
+    jeu = jeu_depuis_persistence(persistence)
+    hidden_columns = hidden_columns_du_jeu(store, jeu.cle)
     if hidden_columns is None:
-        hidden_columns = get_default_hidden_columns(ATTRIBUTIONS, "tableau")
-    defs = grid_column_defs(ATTRIBUTIONS, hidden_columns)
+        hidden_columns = get_default_hidden_columns(jeu, "tableau")
+    defs = grid_column_defs(jeu, hidden_columns)
     return apply_persisted_layout(defs, column_state)
 
 
@@ -828,8 +868,9 @@ def apply_hidden_columns(hidden_columns, column_state):
     Output({"type": "column-search", "page": "tableau"}, "value"),
     Input("tableau_columns", "is_open"),
     State("tableau-hidden-columns", "data"),
+    State("tableau_grid", "persistence"),
 )
-def update_checkboxes_from_hidden_columns(is_open, hidden_cols):
+def update_checkboxes_from_hidden_columns(is_open, store, persistence):
     """Alimente les cases à cocher à l'ouverture de la modale, et seulement là.
 
     Déclencher sur le store créerait un liage permanent dans les deux sens
@@ -848,11 +889,13 @@ def update_checkboxes_from_hidden_columns(is_open, hidden_cols):
     # None = pas encore de préférence enregistrée (première visite) ; []
     # est un choix explicite (« ne rien masquer »/tout afficher) et doit
     # être respecté tel quel, cf. update_hidden_columns_from_checkboxes.
+    jeu = jeu_depuis_persistence(persistence)
+    hidden_cols = hidden_columns_du_jeu(store, jeu.cle)
     if hidden_cols is None:
-        hidden_cols = get_default_hidden_columns(ATTRIBUTIONS, "tableau")
+        hidden_cols = get_default_hidden_columns(jeu, "tableau")
 
     # Coche toutes les colonnes qui ne sont PAS masquées
-    return selection_from_hidden_columns(ATTRIBUTIONS, hidden_cols), ""
+    return selection_from_hidden_columns(jeu, hidden_cols), ""
 
 
 @callback(
@@ -938,6 +981,90 @@ def filtre_org_depuis_url(search: str) -> dict | None:
     return filter_model or None
 
 
+def resoudre_donnees(search: str, valeur_locale: str | None) -> str:
+    """Clé du jeu affiché au chargement : ?donnees= valide, sinon le jeu de la
+    vue ?vue=, sinon la valeur locale (dernier choix du menu), sinon les
+    attributions. ?titulaire_id= force les attributions : les appels d'offres
+    n'ont pas de titulaire."""
+    if "titulaire_id" in (filtre_org_depuis_url(search) or {}):
+        return ATTRIBUTIONS.cle
+    donnees = parse_qs((search or "").lstrip("?")).get("donnees")
+    if donnees and donnees[0] in JEUX:
+        return donnees[0]
+    resolution = resolve_vue_from_url(search)
+    if resolution is not None and resolution["donnees"]:
+        return resolution["donnees"]
+    if valeur_locale in JEUX:
+        return valeur_locale
+    return ATTRIBUTIONS.cle
+
+
+@callback(
+    Output("tableau-donnees", "value"),
+    Input("tableau_url", "search"),
+    State("tableau-donnees-persiste", "data"),
+)
+def restaurer_donnees(search, valeur_locale):
+    return resoudre_donnees(search, valeur_locale)
+
+
+@callback(
+    Output("tableau_grid", "persistence"),
+    Output("tableau_grid", "columnDefs", allow_duplicate=True),
+    Output("tableau_columns_body", "children"),
+    Output("tableau-donnees-persiste", "data"),
+    Input("tableau-donnees", "value"),
+    State("tableau_grid", "persistence"),
+    State("tableau-hidden-columns", "data"),
+    prevent_initial_call=True,
+)
+def basculer_donnees(cle, persistence, hidden_store):
+    """Bascule la grille sur le jeu choisi. Changer `persistence` fait
+    restaurer par Dash les filtres et le columnState enregistrés pour ce jeu
+    (clé localStorage `tableau_grid.<prop>.<persistence>`) : ces props ne
+    doivent donc pas figurer parmi les sorties."""
+    jeu = jeu_depuis_cle(cle)
+    if jeu.persistence == persistence:
+        return (no_update,) * 4
+    hidden = hidden_columns_du_jeu(hidden_store, jeu.cle)
+    if hidden is None:
+        hidden = get_default_hidden_columns(jeu, "tableau")
+    return (
+        jeu.persistence,
+        grid_column_defs(jeu, hidden),
+        make_column_picker(jeu, "tableau"),
+        jeu.cle,
+    )
+
+
+# Après une bascule : ?donnees= reflète le jeu affiché (sans rechargement ni
+# entrée d'historique, les autres paramètres conservés), puis la grille reçoit
+# le filtre du jeu et recharge ses lignes (cache du modèle infini vidé).
+#
+# Le filtre passe par l'API : à la bascule, Dash retire la valeur enregistrée
+# pour l'ancien jeu en remettant la prop à sa valeur d'origine, `undefined`
+# quand elle venait de l'utilisateur, et dash-ag-grid ignore un filterModel
+# `undefined` ; la grille garderait alors le filtre de l'autre jeu.
+# `filterModel` vaut ici celui restauré pour le nouveau jeu, s'il en a un.
+clientside_callback(
+    """
+    function(persistence, cle, filterModel) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("donnees", cle);
+        window.history.replaceState(window.history.state, "", url.toString());
+        dash_ag_grid.getApiAsync("tableau_grid").then((api) => {
+            api.setFilterModel(filterModel || null);
+            api.purgeInfiniteCache();
+        });
+    }
+    """,
+    Input("tableau_grid", "persistence"),
+    State("tableau-donnees", "value"),
+    State("tableau_grid", "filterModel"),
+    prevent_initial_call=True,
+)
+
+
 @callback(
     Output("vue-resolution", "data"),
     Input("tableau_url", "search"),
@@ -949,7 +1076,13 @@ def store_vue_resolution(search):
     if filtre_org_depuis_url(search) is not None:
         return no_update
     resolution = resolve_vue_from_url(search)
-    return resolution if resolution is not None else no_update
+    if resolution is None:
+        return no_update
+    # Une vue d'un autre jeu que celui retenu (?donnees= prime sur la vue)
+    # ne s'applique pas : ses filtres ne correspondent pas à la grille.
+    if resolution["found"] and resolution["donnees"] != resoudre_donnees(search, None):
+        return no_update
+    return resolution
 
 
 @callback(
@@ -974,7 +1107,7 @@ def apply_org_filter(filtre):
     return filtre if filtre else no_update
 
 
-def apply_vue_resolution(resolution):
+def apply_vue_resolution(resolution, hidden_store):
     """Mappe le dict de résolution vers les sorties de la grille + le store
     `active-view`. Séparé du callback pour être testable sans contexte Dash.
 
@@ -998,7 +1131,9 @@ def apply_vue_resolution(resolution):
     return (
         resolution["filter_model"],
         resolution["column_state"],
-        resolution["hidden_columns"],
+        store_avec_hidden_columns(
+            hidden_store, resolution["donnees"], resolution["hidden_columns"]
+        ),
         {"token": resolution["token"], "url": resolution["url"]},
         "",
     )
@@ -1011,10 +1146,11 @@ def apply_vue_resolution(resolution):
     Output("active-view", "data", allow_duplicate=True),
     Output("vue-resolve-feedback", "children"),
     Input("vue-resolution", "data"),
+    State("tableau-hidden-columns", "data"),
     prevent_initial_call=True,
 )
-def apply_vue_resolution_cb(resolution):
-    return apply_vue_resolution(resolution)
+def apply_vue_resolution_cb(resolution, hidden_store):
+    return apply_vue_resolution(resolution, hidden_store)
 
 
 # Classe Bootstrap de visibilité du bloc de partage. On bascule la CLASSE
