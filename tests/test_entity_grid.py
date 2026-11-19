@@ -12,6 +12,7 @@ from src.utils.entity_grid import (
     export_entity_dataframe,
     fetch_entity_page,
     grid_type,
+    register_entity_grid_callbacks,
 )
 
 pytestmark = pytest.mark.usefixtures("sans_abonnement")
@@ -127,6 +128,13 @@ def test_build_entity_grid_has_pattern_matching_id_and_filter_only_persistence()
 def test_grid_type():
     assert grid_type("acheteur") == "acheteur-grid"
     assert grid_type("titulaire") == "titulaire-grid"
+
+
+def test_register_entity_grid_callbacks_exige_jeu_fixe():
+    """Pas de jeu par défaut : omettre `jeu_fixe` ne doit pas donner en
+    silence le mode menu (rien n'est enregistré, l'appel échoue avant)."""
+    with pytest.raises(TypeError, match="jeu_fixe"):
+        register_entity_grid_callbacks("acheteur")
 
 
 def test_register_entity_grid_callbacks_registered_via_page_import():
