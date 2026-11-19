@@ -50,7 +50,7 @@ Sources :
 | État initial de la grille AO           | Aucun filtre, tri par `datePublicationInitiale` décroissante                                                                                                                       |
 | Vues sauvegardées                      | Une vue appartient à un jeu (`table_name`)                                                                                                                                         |
 | API REST, MCP, observatoire, pages SEO | Hors périmètre : restent sur les attributions (seuls les liens vers `/attributions/<uid>` y sont mis à jour)                                                                       |
-| CHANGELOG et documentation             | Non modifiés : pris en charge par Colin                                                                                                                                            |
+| Documentation                          | `CLAUDE.md` mis à jour ; `CHANGELOG.md`, `/projet/donnees` et mode d'emploi non modifiés (pris en charge par Colin)                                                                |
 
 ## 1. Données
 
@@ -278,8 +278,16 @@ Migration des appels : jeu explicite, table `attributions`, `SCHEMA_VERSION` 5 d
   - `src/utils/table.py` : loupe, liens `id` et `uid` ;
   - `src/seo/routes.py` : liste des marchés d'un organisme ;
   - `src/mcp/queries.py` : champ `lien` ;
-  - `src/pages/projet/donnees.py` : exemples de montants aberrants ;
   - commentaire de `src/not_found.py`.
+
+Les liens absolus `https://colibre.fr/marches/…` de `src/pages/projet/donnees.py` ne sont pas modifiés : la redirection 301 les couvre.
+
+## 9. Documentation
+
+`CLAUDE.md` :
+
+- section Data layer : deux tables (`attributions`, `appels_doffres`), nouvelles variables `DATA_AO_*` et `DISPLAYED_COLUMNS_AO`, registre `src/datasets.py` avec le jeu passé en paramètre obligatoire ;
+- tableau des pages : `marche.py` est servie sur `/attributions/<uid>`.
 
 ## Hors périmètre
 
@@ -289,4 +297,4 @@ Migration des appels : jeu explicite, table `attributions`, `SCHEMA_VERSION` 5 d
 - Page détail d'un AO.
 - Rapprochement entre un AO et ses attributions.
 - AO sur les fiches titulaires.
-- `CHANGELOG.md`, `CLAUDE.md`, mode d'emploi et documentation : pris en charge par Colin.
+- `CHANGELOG.md`, `/projet/donnees` et mode d'emploi : pris en charge par Colin.
