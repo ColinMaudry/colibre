@@ -115,21 +115,6 @@ def add_links(jeu: JeuDeDonnees, dff: pl.DataFrame):
     return dff
 
 
-def add_links_in_dict(data: list[dict], org_type: str) -> list:
-    new_data = []
-    for marche in data:
-        org_id = marche[org_type + "_id"]
-        marche[org_type + "_nom"] = (
-            f'<a href="/{org_type}s/{org_id}">{marche[org_type + "_nom"]}</a>'
-        )
-        if marche.get("uid"):
-            lien = f"/attributions/{marche['uid']}"
-            marche["id"] = f'<a href="{lien}">{marche["id"]}</a>'
-            marche["uid"] = f'<a href="{lien}">{marche["uid"]}</a>'
-        new_data.append(marche)
-    return new_data
-
-
 def booleans_to_strings(lff: pl.LazyFrame) -> pl.LazyFrame:
     """
     Convert all boolean columns to string type.
