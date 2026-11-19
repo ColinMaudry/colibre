@@ -78,7 +78,7 @@ Nouvelles variables d'environnement, ajoutées dans `.template.env`, dans `pypro
   - convertit les listes en chaînes jointes par `", "`, la forme déjà utilisée par `techniques` dans les attributions, ce qui rend les filtres texte compatibles ;
   - convertit `dateLimiteReponse` en date (`pl.Date`) : on prend le jour à l'heure de Paris (`convert_time_zone("Europe/Paris")` puis `.dt.date()`). L'heure n'est pas conservée, elle reste lisible dans l'avis. Toutes les dates AO sont ainsi de type `pl.Date`, comme `dateNotification`, et ont le même filtre et le même affichage ;
   - remplace un `acheteur_nom` nul par `[Inconnu de l'INSEE (<id>)]`, seulement si `acheteur_id` n'est pas nul.
-- Colonnes techniques de `appels_doffres` : `objet_normalise` et `acheteur_nom_normalise`. `NORMALIZED_COLUMNS` n'est plus une constante globale : chaque jeu porte ses colonnes normalisées. `text_filter_target` et `_TECHNICAL_COLUMNS` les lisent depuis le jeu.
+- Colonnes techniques de `appels_doffres` : celles de `NORMALIZED_COLUMNS` présentes dans la table, soit `objet_normalise` et `acheteur_nom_normalise`. `NORMALIZED_COLUMNS` reste une constante globale : un filtre ne vise que des colonnes du schéma du jeu affiché, et `titulaire_nom` n'existe pas dans le schéma AO.
 - `should_rebuild` reconstruit la base si l'un des deux parquets est plus récent qu'elle.
 - `SCHEMA_VERSION` passe à 5, avec la ligne d'historique « 5 : #152 renomme decp en attributions, ajoute appels_doffres ».
 - Si le parquet AO est illisible, la construction échoue. `_ensure_database` réutilise alors l'ancienne base, comme aujourd'hui.
@@ -107,16 +107,19 @@ class JeuDeDonnees:
     table: str                       # "attributions" | "appels_doffres"
     schema: pl.Schema                # colonnes visibles, lues dans la table (colonnes techniques exclues)
     data_schema: OrderedDict         # TableSchema + colonne virtuelle "marche" (titre « Marché » | « Avis »)
-    colonnes_normalisees: dict[str, str]
     colonne_date: str                # "dateNotification" | "datePublicationInitiale"
     tri_defaut: str                  # ORDER BY par défaut
     colonnes_visibles: tuple[str, ...]
     sql_compte_unique: str           # 'COUNT(DISTINCT uid)' | 'COUNT(DISTINCT ("sourceDataset", id))'
-    libelle_unites: tuple[str, str]  # ("marchés", "lignes") | ("appels d'offres", "lignes et lots")
+    unites: tuple[tuple[str, str], tuple[str, str]]
+    # ((« marché », « marchés »), (« ligne », « lignes »))
+    # | ((« appel d'offres », « appels d'offres »), (« ligne et lot », « lignes et lots »))
+    # singulier pour 0 et 1, pour les deux jeux : « 1 marché (1 ligne) » remplace « 1 marchés (1 lignes) »
     url_csv_complet: str
     table_vues: str                  # "tableau" | "tableau-appels-doffres"
     prefixe_fichier: str             # "decp" | "appels-doffres"
     colonnes_hors_grille: tuple[str, ...]  # () | ("urlAvis",)
+    persistence: bool | str          # True | "appels-doffres" (valeur de `persistence` de tableau_grid)
 ```
 
 - `ATTRIBUTIONS` et `APPELS_DOFFRES` sont construits à l'import, après `_ensure_database`.
@@ -172,10 +175,11 @@ Cette résolution est une fonction pure, testée unitairement.
 ### Une seule grille, un état par jeu
 
 - L'id `tableau_grid` reste fixe : 21 callbacks en dépendent.
-- `persistence` prend la valeur `jeu.cle` au lieu de `True`. `figures.ag_grid` accepte `persistence: bool | str`.
+- `persistence` dépend du jeu (`jeu.persistence`) : `True` pour les attributions, ce qui conserve la clé localStorage actuelle (`tableau_grid.filterModel.true`) et donc les filtres et colonnes déjà enregistrés ; `"appels-doffres"` pour les AO. `figures.ag_grid` accepte `persistence: bool | str`.
 - La clé localStorage de Dash est `id.prop.JSON(persistence)`. Quand `persistence` change par callback, `prunePersistence` (`dash_renderer`) restaure l'état sauvegardé pour la nouvelle valeur. On l'a vérifié dans `dash_renderer.dev.js`. Résultat : en basculant d'un jeu à l'autre, on retrouve les filtres et les colonnes de chaque jeu.
-- Le callback de bascule écrit `persistence`, `columnDefs` (`grid_column_defs(jeu, …)`) et le tri par défaut dans le même aller-retour.
-- `get_rows_tableau`, `update_meta`, `download_data`, `reset_view`, `save_view`, les vues et les pastilles lisent `State("tableau-donnees", "value")`.
+- Le callback de bascule écrit `persistence`, `columnDefs` (`grid_column_defs(jeu, …)`) et le tri par défaut dans le même aller-retour, puis un callback client vide le cache du modèle infini (`api.purgeInfiniteCache()`) pour recharger les lignes.
+- Le jeu de la grille fait foi : `get_rows_tableau` lit `State("tableau_grid", "persistence")`, ce qui garantit que les lignes demandées correspondent aux `columnDefs` affichées, même pendant la restauration du menu. `update_meta`, `download_data`, `reset_view`, `save_view`, les vues et les pastilles lisent `State("tableau-donnees", "value")`.
+- `?donnees=` est lu côté serveur par `layout(**query)` : la grille est rendue d'emblée avec le bon jeu. Seule la valeur locale (non visible du serveur) entraîne une bascule après le premier rendu.
 - `tableau-hidden-columns` devient un dictionnaire `{cle_jeu: [colonnes]}`. Une valeur existante au format liste est lue comme celle des attributions.
 
 ### Outils en mode AO
@@ -201,7 +205,7 @@ Cette résolution est une fonction pure, testée unitairement.
 - `_build_grid` prend le menu en Input.
 - L'id pattern-matching devient `{type, entity_id, year, donnees}`, ce qui persiste un filtre par jeu.
 - `entity-grid-columns-state` et `acheteur-hidden-columns` deviennent des dictionnaires indexés par jeu. Les anciennes valeurs sont lues comme celles des attributions.
-- `entity_scope` filtre l'année sur `jeu.colonne_date`. Les options du sélecteur d'année viennent du jeu affiché.
+- `entity_scope` filtre l'année sur `jeu.colonne_date`. Les options du sélecteur d'année ne changent pas (2018 à l'année en cours) : une année sans AO donne une grille vide.
 - Titre de la grille : « Derniers marchés publics attribués » ou « Derniers appels d'offres publiés ».
 - L'export filtré de la grille suit le jeu.
 
