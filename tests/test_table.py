@@ -26,15 +26,15 @@ def sample_lff():
     )
 
 
-def _colonnes(jeu=None):
-    from src.datasets import ATTRIBUTIONS, colonnes_grille
+def _colonnes(jeu):
+    from src.datasets import colonnes_grille
 
-    return colonnes_grille(jeu or ATTRIBUTIONS)
+    return colonnes_grille(jeu)
 
 
 def test_postprocess_page_adds_marche_column():
     """postprocess_page doit créer une colonne 'marche' en première position,
-    un lien 🔍 vers /marches/{uid}, tout en conservant la colonne uid."""
+    un lien 🔍 vers /attributions/{uid}, tout en conservant la colonne uid."""
     from src.datasets import ATTRIBUTIONS
     from src.utils.table import postprocess_page
 
@@ -44,7 +44,7 @@ def test_postprocess_page_adds_marche_column():
     # 'marche' existe et est la première colonne
     assert result.columns[0] == "marche"
     # Lien loupe vers la fiche du marché
-    assert "/marches/abc" in result["marche"][0]
+    assert "/attributions/abc" in result["marche"][0]
     assert "🔍" in result["marche"][0]
     # uid est conservée et reste un lien affichant sa propre valeur
     assert "uid" in result.columns
@@ -113,7 +113,7 @@ def test_hidden_columns_from_selection_masque_les_colonnes_non_cochees():
     from src.datasets import ATTRIBUTIONS
     from src.utils.table import hidden_columns_from_selection
 
-    colonnes = _colonnes()
+    colonnes = _colonnes(ATTRIBUTIONS)
     cochees = [colonnes[2], colonnes[0]]  # ordre volontairement inversé
     # Lignes telles qu'AG Grid les réémet : la ligne entière, pas que l'id.
     lignes = [{"id": c, "name": f"titre {c}", "description": "…"} for c in cochees]
@@ -131,7 +131,7 @@ def test_hidden_columns_from_selection_vide_masque_tout(selection):
     from src.datasets import ATTRIBUTIONS
     from src.utils.table import hidden_columns_from_selection
 
-    colonnes = _colonnes()
+    colonnes = _colonnes(ATTRIBUTIONS)
     assert len(colonnes) > 3
     assert hidden_columns_from_selection(ATTRIBUTIONS, selection) == colonnes
 
@@ -140,7 +140,7 @@ def test_selection_from_hidden_columns_coche_les_colonnes_visibles():
     from src.datasets import ATTRIBUTIONS
     from src.utils.table import selection_from_hidden_columns
 
-    colonnes = _colonnes()
+    colonnes = _colonnes(ATTRIBUTIONS)
     masquees = [colonnes[3], colonnes[1]]
 
     selection = selection_from_hidden_columns(ATTRIBUTIONS, masquees)
@@ -153,7 +153,9 @@ def test_selection_from_hidden_columns_vide_coche_tout():
     from src.datasets import ATTRIBUTIONS
     from src.utils.table import selection_from_hidden_columns
 
-    assert selection_from_hidden_columns(ATTRIBUTIONS, []) == {"ids": _colonnes()}
+    assert selection_from_hidden_columns(ATTRIBUTIONS, []) == {
+        "ids": _colonnes(ATTRIBUTIONS)
+    }
 
 
 def test_selection_et_colonnes_masquees_aller_retour():
@@ -163,7 +165,7 @@ def test_selection_et_colonnes_masquees_aller_retour():
         selection_from_hidden_columns,
     )
 
-    colonnes = _colonnes()
+    colonnes = _colonnes(ATTRIBUTIONS)
     masquees = [colonnes[1], colonnes[4], colonnes[-1]]
     lignes = [
         {"id": i} for i in selection_from_hidden_columns(ATTRIBUTIONS, masquees)["ids"]
@@ -180,7 +182,7 @@ def test_hidden_columns_from_selection_accepte_la_forme_ids():
     from src.datasets import ATTRIBUTIONS
     from src.utils.table import hidden_columns_from_selection
 
-    colonnes = _colonnes()
+    colonnes = _colonnes(ATTRIBUTIONS)
     cochees = [colonnes[0], colonnes[2]]
 
     masquees = hidden_columns_from_selection(ATTRIBUTIONS, {"ids": cochees})

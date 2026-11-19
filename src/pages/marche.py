@@ -24,7 +24,7 @@ def get_description(uid: str | None = None) -> str:
 
 register_page(
     __name__,
-    path_template="/marches/<uid>",
+    path_template="/attributions/<uid>",
     title=get_title,
     name="Marché",
     description=get_description,
@@ -245,7 +245,7 @@ def get_marche_jsonld(marche, titulaires) -> str:
         jsonld = {
             "@context": "https://schema.org",
             "@type": "Order",
-            "@id": f"https://colibre.fr/marches/{marche.get('uid')}",
+            "@id": f"https://colibre.fr/attributions/{marche.get('uid')}",
             "name": f"{marche.get('nature')} conclu par {marche.get('acheteur_nom')} le {marche.get('dateNotification')}",
             "description": marche.get("objet"),
             "orderNumber": marche.get("uid"),

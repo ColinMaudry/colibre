@@ -101,7 +101,7 @@ def add_links(dff: pl.DataFrame):
             if col == "uid":
                 dff = dff.with_columns(
                     (
-                        '<a href = "/marches/'
+                        '<a href = "/attributions/'
                         + pl.col("uid")
                         + '">'
                         + pl.col("uid")
@@ -119,8 +119,9 @@ def add_links_in_dict(data: list[dict], org_type: str) -> list:
             f'<a href="/{org_type}s/{org_id}">{marche[org_type + "_nom"]}</a>'
         )
         if marche.get("uid"):
-            marche["id"] = f'<a href="/marches/{marche["uid"]}">{marche["id"]}</a>'
-            marche["uid"] = f'<a href="/marches/{marche["uid"]}">{marche["uid"]}</a>'
+            lien = f"/attributions/{marche['uid']}"
+            marche["id"] = f'<a href="{lien}">{marche["id"]}</a>'
+            marche["uid"] = f'<a href="{lien}">{marche["uid"]}</a>'
         new_data.append(marche)
     return new_data
 
@@ -269,7 +270,7 @@ def _loupe(jeu: JeuDeDonnees) -> pl.Expr:
             )
             .otherwise(pl.lit(""))
         )
-    return '<a href="/marches/' + pl.col("uid") + '" title="Voir le marché">🔍</a>'
+    return '<a href="/attributions/' + pl.col("uid") + '" title="Voir le marché">🔍</a>'
 
 
 def postprocess_page(jeu: JeuDeDonnees, dff: pl.DataFrame) -> pl.DataFrame:

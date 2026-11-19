@@ -55,14 +55,14 @@ Avant d'ajouter des fichier dans git (`git add` ou `git commit -a`), exécute `p
 
 ### Key pages
 
-| Page              | URL             | Purpose                                |
-| ----------------- | --------------- | -------------------------------------- |
-| `recherche.py`    | `/`             | Search homepage for buyers/contractors |
-| `acheteur.py`     | `/acheteur`     | Buyer detail with stats, charts, maps  |
-| `titulaire.py`    | `/titulaire`    | Contractor detail                      |
-| `tableau.py`      | `/tableau`      | Filterable data table with exports     |
-| `marche.py`       | `/marche`       | Individual contract detail             |
-| `observatoire.py` | `/observatoire` | An interactive analytics dashboard     |
+| Page              | URL                   | Purpose                                                       |
+| ----------------- | --------------------- | ------------------------------------------------------------- |
+| `recherche.py`    | `/`                   | Search homepage for buyers/contractors                        |
+| `acheteur.py`     | `/acheteur`           | Buyer detail with stats, charts, maps                         |
+| `titulaire.py`    | `/titulaire`          | Contractor detail                                             |
+| `tableau.py`      | `/tableau`            | Filterable data table with exports                            |
+| `marche.py`       | `/attributions/<uid>` | Individual contract detail (`/marches/<uid>` redirige en 301) |
+| `observatoire.py` | `/observatoire`       | An interactive analytics dashboard                            |
 
 ### Data layer
 
