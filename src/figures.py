@@ -1065,8 +1065,8 @@ def make_column_picker(jeu: JeuDeDonnees, page: str):
     rows = [
         {
             "id": col,
-            "name": jeu.data_schema[col]["title"],
-            "description": jeu.data_schema[col]["description"],
+            "name": (meta := jeu.data_schema.get(col, {})).get("title", col),
+            "description": meta.get("description", ""),
         }
         for col in colonnes_grille(jeu)
     ]

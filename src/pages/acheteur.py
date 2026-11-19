@@ -446,6 +446,14 @@ def update_download_button_acheteur(pathname, ach_year):
         count_marches(jeu, *entity_scope(jeu, "acheteur", acheteur_id, ach_year))
         for jeu in _JEUX_FICHE
     )
+    if plus_grand > EXCEL_MAX_ROWS:
+        return (
+            False,
+            "Télécharger au format ZIP (CSV)",
+            "À partir de 100 000 lignes, le téléchargement se fait au format CSV "
+            "(archive ZIP contenant un fichier CSV par jeu de données), "
+            "en raison des limites du serveur.",
+        )
     download_disabled, download_text, download_title, _download_format = (
         get_button_properties(plus_grand)
     )

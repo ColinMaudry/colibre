@@ -413,27 +413,29 @@ def test_ensure_database_reuses_db_when_should_rebuild_raises(tmp_path, monkeypa
     import src.db as db
 
     dbf = tmp_path / "decp.duckdb"
-    dbf.write_bytes(b"existing")
+    _base_avec_tables(dbf, ["attributions", "appels_doffres"])
+    existing = dbf.read_bytes()
     monkeypatch.setenv("DUCKDB_PATH", str(dbf))
     monkeypatch.setenv("DATA_FILE_PARQUET_PATH", "http://unreachable")
     monkeypatch.setattr(db, "should_rebuild", _raise)
     result = db._ensure_database()  # ne doit pas lever
     assert result == dbf
-    assert dbf.read_bytes() == b"existing"
+    assert dbf.read_bytes() == existing
 
 
 def test_ensure_database_reuses_db_when_build_raises(tmp_path, monkeypatch):
     import src.db as db
 
     dbf = tmp_path / "decp.duckdb"
-    dbf.write_bytes(b"existing")
+    _base_avec_tables(dbf, ["attributions", "appels_doffres"])
+    existing = dbf.read_bytes()
     monkeypatch.setenv("DUCKDB_PATH", str(dbf))
     monkeypatch.setenv("DATA_FILE_PARQUET_PATH", "http://unreachable")
     monkeypatch.setattr(db, "should_rebuild", lambda *a, **k: True)
     monkeypatch.setattr(db, "build_database", _raise)
     result = db._ensure_database()  # ne doit pas lever
     assert result == dbf
-    assert dbf.read_bytes() == b"existing"
+    assert dbf.read_bytes() == existing
 
 
 def test_ensure_database_raises_on_cold_start(tmp_path, monkeypatch):
@@ -532,3 +534,32 @@ def test_schema_tolere_une_base_sans_colonne_normalisee():
 
     con.execute("ALTER TABLE attributions ADD COLUMN objet_normalise VARCHAR")
     assert load_schema(con, "attributions").names() == ["uid", "objet"]
+
+
+def _base_avec_tables(path, tables):
+    with duckdb.connect(str(path)) as c:
+        for table in tables:
+            c.execute(f"CREATE TABLE {table} AS SELECT 1 AS x")
+
+
+def _build_en_echec(monkeypatch, db_path):
+    import src.db
+
+    monkeypatch.setenv("DUCKDB_PATH", str(db_path))
+    monkeypatch.setattr(src.db, "should_rebuild", lambda *a: True)
+
+    def _echec(_path):
+        raise RuntimeError("reconstruction impossible")
+
+    monkeypatch.setattr(src.db, "build_database", _echec)
+    return src.db
+
+
+def test_ensure_database_refuse_base_incomplete(tmp_path, monkeypatch):
+    """Base v4 (seule table `decp`) et reconstruction KO : échec immédiat
+    plutôt qu'une CatalogException plus loin à l'import de src.datasets."""
+    db_path = tmp_path / "decp.duckdb"
+    _base_avec_tables(db_path, ["decp"])
+    db = _build_en_echec(monkeypatch, db_path)
+    with pytest.raises(RuntimeError, match="reconstruction impossible"):
+        db._ensure_database()

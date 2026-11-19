@@ -312,6 +312,18 @@ def build_database(db_path: Path) -> None:
     logger.info(f"Base DuckDB construite : {db_path}")
 
 
+def _base_complete(db_path: Path) -> bool:
+    """La base existe et contient les tables des deux jeux de données."""
+    if not db_path.exists():
+        return False
+    try:
+        with duckdb.connect(str(db_path), read_only=True) as c:
+            tables = {row[0] for row in c.execute("SHOW TABLES").fetchall()}
+    except duckdb.Error:
+        return False
+    return {"attributions", "appels_doffres"} <= tables
+
+
 def _ensure_database() -> Path:
     db_path = Path(os.getenv("DUCKDB_PATH", "./decp.duckdb"))
     parquet_paths = [
@@ -329,13 +341,15 @@ def _ensure_database() -> Path:
             else:
                 logger.debug("Base de données déjà disponible et à jour.")
         except Exception as e:
-            if db_exists and db_path.exists():
+            if db_exists and _base_complete(db_path):
                 logger.error(
                     f"Bootstrap données KO ({e}). "
                     f"Réutilisation du DuckDB existant : {db_path}"
                 )
             else:
-                logger.critical("Aucune base DuckDB et reconstruction impossible.")
+                logger.critical(
+                    "Aucune base DuckDB utilisable et reconstruction impossible."
+                )
                 raise
     return db_path
 

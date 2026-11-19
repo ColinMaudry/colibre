@@ -222,3 +222,19 @@ def test_add_links_sans_raccourci_si_identifiant_non_siret():
     )
     out = add_links(ATTRIBUTIONS, dff)
     assert "/tableau?" not in out["titulaire_nom"][0]
+
+
+def test_default_hidden_columns_tableau_sans_warning(caplog):
+    import logging
+
+    from src.datasets import ATTRIBUTIONS
+    from src.utils.table import colonnes_grille, get_default_hidden_columns
+
+    with caplog.at_level(logging.WARNING):
+        masquees = get_default_hidden_columns(ATTRIBUTIONS, "tableau")
+    assert "Invalid page" not in caplog.text
+    assert masquees == [
+        c
+        for c in colonnes_grille(ATTRIBUTIONS)
+        if c not in ATTRIBUTIONS.colonnes_visibles
+    ]

@@ -135,8 +135,11 @@ def jeu_depuis_table_vues(table_name: str) -> JeuDeDonnees | None:
 
 
 def jeu_depuis_persistence(valeur: bool | str) -> JeuDeDonnees:
-    """Jeu affiché par la grille du tableau, d'après sa prop `persistence`."""
-    return next(jeu for jeu in JEUX.values() if jeu.persistence == valeur)
+    """Jeu affiché par la grille du tableau, d'après sa prop `persistence` ;
+    attributions par défaut."""
+    return next(
+        (jeu for jeu in JEUX.values() if jeu.persistence == valeur), ATTRIBUTIONS
+    )
 
 
 def colonnes_grille(jeu: JeuDeDonnees) -> list[str]:

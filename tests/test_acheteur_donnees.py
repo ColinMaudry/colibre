@@ -184,3 +184,13 @@ def test_fiche_titulaire_conserve_letat_des_ao_du_store_partage():
         grille = construire("/titulaires/345", None, None, store)
         largeurs = {d["field"]: d.get("width") for d in grille.columnDefs}
         assert largeurs["montant"] == 222
+
+
+def test_bouton_zip_au_dela_du_seuil(monkeypatch):
+    monkeypatch.setattr(acheteur, "EXCEL_MAX_ROWS", 0)
+    disabled, texte, titre = acheteur.update_download_button_acheteur(
+        "/acheteurs/123", None
+    )
+    assert disabled is False
+    assert texte == "Télécharger au format ZIP (CSV)"
+    assert "archive ZIP contenant un fichier CSV par jeu de données" in titre

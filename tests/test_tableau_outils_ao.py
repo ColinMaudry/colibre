@@ -5,6 +5,7 @@ JSON-LD, pastilles et raccourci « filtrer cet acheteur »."""
 import json
 from unittest.mock import patch
 
+import pytest
 from dash import no_update
 
 from src.datasets import APPELS_DOFFRES, ATTRIBUTIONS
@@ -117,7 +118,9 @@ def test_cards_non_calculees_en_ao(tableau_mod, monkeypatch):
 
 
 def test_introduction_et_jsonld_par_jeu(tableau_mod):
-    intro, (jsonld,) = tableau_mod.update_introduction(APPELS_DOFFRES.persistence)
+    intro, (jsonld,), aide = tableau_mod.update_introduction(APPELS_DOFFRES.persistence)
+    nb_ao = len(tableau_mod.colonnes_grille(APPELS_DOFFRES))
+    assert f"parmi {nb_ao} colonnes" in aide
     assert "appels d'offres" in intro
     assert "marchés attribués" not in intro
     assert f"jusqu'à {len(tableau_mod.colonnes_grille(APPELS_DOFFRES))}" in intro
@@ -129,9 +132,16 @@ def test_introduction_et_jsonld_par_jeu(tableau_mod):
     )
     assert donnees["temporalCoverage"] == "2024-01-01/.."
 
-    intro, (jsonld,) = tableau_mod.update_introduction(ATTRIBUTIONS.persistence)
+    intro, (jsonld,), aide = tableau_mod.update_introduction(ATTRIBUTIONS.persistence)
+    assert f"parmi {len(tableau_mod.colonnes_grille(ATTRIBUTIONS))} colonnes" in aide
     assert "marchés attribués" in intro
     assert "DECP" in json.loads(jsonld)["name"]
+
+
+@pytest.mark.usefixtures("sans_abonnement")
+def test_mode_emploi_layout_ao(tableau_mod):
+    rendu = str(tableau_mod.layout(donnees="appels-doffres"))
+    assert f"parmi {len(tableau_mod.colonnes_grille(APPELS_DOFFRES))} colonnes" in rendu
 
 
 def _callback_pastilles(sortie: str, nom: str):

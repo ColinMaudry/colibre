@@ -231,11 +231,10 @@ def get_default_hidden_columns(jeu: JeuDeDonnees, page):
             "codeCPV",
             "dureeRestanteMois",
         ]
-    elif page == "tableau":
-        displayed_columns = jeu.colonnes_visibles
     else:
+        if page != "tableau":
+            logger.warning(f"Invalid page: {page}")
         displayed_columns = jeu.colonnes_visibles
-        logger.warning(f"Invalid page: {page}")
 
     return [col for col in colonnes_grille(jeu) if col not in displayed_columns]
 

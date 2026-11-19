@@ -191,3 +191,9 @@ def test_cases_du_jeu_de_la_grille(tableau_mod):
     )
     assert "statut" not in coches["ids"]
     assert "objet" in coches["ids"]
+
+
+def test_jeu_depuis_persistence_inconnue():
+    from src.datasets import ATTRIBUTIONS, jeu_depuis_persistence
+
+    assert jeu_depuis_persistence("inconnu") is ATTRIBUTIONS

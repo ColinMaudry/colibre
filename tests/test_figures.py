@@ -1003,3 +1003,16 @@ def test_build_dashboard_cards_propage_le_theme_sombre_aux_figures():
 
     assert graphs
     assert graphs[0].figure.layout.paper_bgcolor == FOND_SOMBRE
+
+
+def test_column_picker_colonne_hors_schema():
+    import dataclasses
+
+    from src.datasets import APPELS_DOFFRES
+    from src.figures import make_column_picker
+    from src.utils.table import colonnes_grille
+
+    absente = colonnes_grille(APPELS_DOFFRES)[0]
+    schema = {k: v for k, v in APPELS_DOFFRES.data_schema.items() if k != absente}
+    jeu = dataclasses.replace(APPELS_DOFFRES, data_schema=schema)
+    assert f"'name': '{absente}'" in str(make_column_picker(jeu, "tableau"))

@@ -3,6 +3,7 @@ import os
 import sys
 from pathlib import Path
 from shutil import rmtree
+from urllib.parse import quote
 
 # Sur les serveurs où le package est installé en mode éditable, pip peut ajouter
 # src/ à sys.path via un fichier .pth. Combiné à la racine du projet (déjà dans
@@ -253,8 +254,11 @@ def _redirect_a_propos(sous_chemin: str):
 # /attributions/<uid> (#152) : les anciennes URLs redirigent en 301.
 @app.server.route("/marches/<uid>")
 def _redirect_marches(uid: str):
-    query = request.query_string.decode()
-    return redirect(f"/attributions/{uid}" + (f"?{query}" if query else ""), code=301)
+    query = request.query_string.decode("utf-8", "replace")
+    return redirect(
+        f"/attributions/{quote(uid, safe='')}" + (f"?{query}" if query else ""),
+        code=301,
+    )
 
 
 # 404 sur les chemins qui ne correspondent à aucune page (#125). À déclarer

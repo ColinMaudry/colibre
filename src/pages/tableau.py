@@ -302,6 +302,83 @@ def texte_introduction(jeu: JeuDeDonnees) -> str:
     return f"Ce tableau contient {contenu}. Il vous permet d'appliquer un filtre sur une ou plusieurs colonnes, et ainsi produire la liste {liste} dont vous avez besoin. Par défaut seules quelques colonnes sont affichées, mais vous pouvez en afficher jusqu'à {len(colonnes_grille(jeu))} en cliquant sur le bouton **Colonnes**. Cet outil est assez puissant, lisez le mode d'emploi pour en tirer pleinement partie."
 
 
+def texte_mode_emploi(jeu: JeuDeDonnees) -> str:
+    """Mode d'emploi du tableau pour le jeu affiché."""
+    return f"""
+                ##### Définition des colonnes
+
+                Pour voir la définition d'une colonne et ses valeurs possibles, vous pouvez passer votre souris sur son en-tête ou bien consulter [la liste des champs](/projet/donnees#champs).
+
+                ##### Vos réglages sont persistents
+
+                Les filtres, les tris , le choix de colonnes, le placement et la largeur des colonnes sont automatiquement enregistrés dans votre navigateur et persistent même si vous changez de page ou si vous fermez votre navigateur. À votre retour, vous retrouverez cette page comme vous l'avez laissée.
+
+                ##### Filtrer les colonnes
+
+                Chaque colonne a son propre filtre : saisissez une valeur dans le champ situé juste sous son en-tête, ou cliquez sur l'icône entonnoir dans l'en-tête pour ouvrir le filtre complet.
+
+                - Champs textuels : contient (par défaut), égal à, ne contient pas, commence par, se termine par...
+                - Champs numériques (durée en mois, montant, nombre d'offres...) : égal à, supérieur à, inférieur à, entre (plage)...
+                - Champs date : égal à, avant, après, entre (plage)...
+
+                Dans le filtre complet (icône entonnoir), vous pouvez combiner deux conditions sur la même colonne avec **ET** ou **OU**.
+
+                Vous pouvez filtrer plusieurs colonnes à la fois ; les filtres de colonnes différentes se cumulent toujours (ET).
+
+                ##### Syntaxe des champs texte
+
+                Dans les conditions « contient » et « ne contient pas », dans le champ sous l'en-tête comme dans le filtre complet :
+
+                - plusieurs mots séparés par des espaces doivent tous être présents ;
+                - `"maintenance sur site"` cherche ces mots groupés, dans cet ordre ;
+                - `béton*` cherche un texte qui commence par « béton », `*béton` un texte qui finit par « béton ».
+
+                Abonné·es : combinez vos critères avec **OU**, **ET**, **PAS** (en majuscules) et des parenthèses :
+
+                - `amo OU assistance`
+                - `(béton OU ciment) ET brique`
+                - `travaux ET PAS construction`
+                - `conseil ET PAS "étude de marché"`
+                - `"Clause sociale" ET "Critère social"`
+
+                La pastille au-dessus du tableau montre le filtre réellement appliqué. Si une expression est incomplète (parenthèse ou guillemet manquant, opérateur sans mot), elle est corrigée et la pastille, en jaune, indique la correction.
+
+                ##### Trier les données
+
+                Cliquez sur l'en-tête d'une colonne pour la trier. Chaque clic change le tri dans cet ordre :
+
+                1. tri croissant
+                2. tri décroissant
+                3. pas de tri
+
+                Pour trier sur plusieurs colonnes à la fois, maintenez la touche `Maj` (Shift) enfoncée en cliquant sur les en-têtes suivants : la première colonne triée a la priorité, la suivante ne départage qu'au sein des groupes de valeurs identiques de la précédente, et ainsi de suite.
+
+                ##### Défilement
+
+                Le tableau charge les lignes au fur et à mesure que vous faites défiler la page, plutôt que par pages numérotées. Les en-têtes de colonnes (et leurs filtres) restent toujours visibles en haut du tableau pendant le défilement.
+
+                ##### Afficher plus de colonnes
+
+                Par défaut, un nombre réduit de colonnes est affiché pour ne pas surcharger la page. Mais vous avez le choix parmi {len(colonnes_grille(jeu))} colonnes, ce serait dommage de vous limiter !
+
+                Pour afficher plus de colonnes, cliquez sur le bouton **Colonnes** et cochez les colonnes à afficher.
+
+                ##### Vues sauvegardées (abonné·es)
+
+                Une vue est un ensemble de filtres, de tris et de colonnes affichées que vous avez appliqués. Si vous êtes abonné, le bouton **Sauvegarder la vue** vous permet d'enregistrer la configuration actuelle sous un nom, et le menu **Mes vues** de la rappeler d'un clic plus tard.
+
+                ##### Télécharger le résultat
+
+                Vous pouvez télécharger le résultat de vos filtres et tris, pour les colonnes affichées, en cliquant sur **Télécharger (Excel)**.
+
+                ##### Liens
+
+                Les liens dans les colonnes Identifiant unique, Acheteur et Titulaire vous permettent de consulter une vue qui leur est dédiée
+                (informations, marchés attribués/remportés, etc.)
+
+                """
+
+
 def _layout(a_un_abonnement: bool, jeu: JeuDeDonnees) -> list:
     mode_observatoire_desactive, mode_observatoire_title = _etat_mode_observatoire(
         a_un_abonnement, jeu
@@ -373,79 +450,8 @@ def _layout(a_un_abonnement: bool, jeu: JeuDeDonnees) -> list:
                                                 html.Hr(),
                                                 dcc.Markdown(
                                                     dangerously_allow_html=True,
-                                                    children=f"""
-                ##### Définition des colonnes
-
-                Pour voir la définition d'une colonne et ses valeurs possibles, vous pouvez passer votre souris sur son en-tête ou bien consulter [la liste des champs](/projet/donnees#champs).
-
-                ##### Vos réglages sont persistents
-
-                Les filtres, les tris , le choix de colonnes, le placement et la largeur des colonnes sont automatiquement enregistrés dans votre navigateur et persistent même si vous changez de page ou si vous fermez votre navigateur. À votre retour, vous retrouverez cette page comme vous l'avez laissée.
-
-                ##### Filtrer les colonnes
-
-                Chaque colonne a son propre filtre : saisissez une valeur dans le champ situé juste sous son en-tête, ou cliquez sur l'icône entonnoir dans l'en-tête pour ouvrir le filtre complet.
-
-                - Champs textuels : contient (par défaut), égal à, ne contient pas, commence par, se termine par...
-                - Champs numériques (durée en mois, montant, nombre d'offres...) : égal à, supérieur à, inférieur à, entre (plage)...
-                - Champs date : égal à, avant, après, entre (plage)...
-
-                Dans le filtre complet (icône entonnoir), vous pouvez combiner deux conditions sur la même colonne avec **ET** ou **OU**.
-
-                Vous pouvez filtrer plusieurs colonnes à la fois ; les filtres de colonnes différentes se cumulent toujours (ET).
-
-                ##### Syntaxe des champs texte
-
-                Dans les conditions « contient » et « ne contient pas », dans le champ sous l'en-tête comme dans le filtre complet :
-
-                - plusieurs mots séparés par des espaces doivent tous être présents ;
-                - `"maintenance sur site"` cherche ces mots groupés, dans cet ordre ;
-                - `béton*` cherche un texte qui commence par « béton », `*béton` un texte qui finit par « béton ».
-
-                Abonné·es : combinez vos critères avec **OU**, **ET**, **PAS** (en majuscules) et des parenthèses :
-
-                - `amo OU assistance`
-                - `(béton OU ciment) ET brique`
-                - `travaux ET PAS construction`
-                - `conseil ET PAS "étude de marché"`
-                - `"Clause sociale" ET "Critère social"`
-
-                La pastille au-dessus du tableau montre le filtre réellement appliqué. Si une expression est incomplète (parenthèse ou guillemet manquant, opérateur sans mot), elle est corrigée et la pastille, en jaune, indique la correction.
-
-                ##### Trier les données
-
-                Cliquez sur l'en-tête d'une colonne pour la trier. Chaque clic change le tri dans cet ordre :
-
-                1. tri croissant
-                2. tri décroissant
-                3. pas de tri
-
-                Pour trier sur plusieurs colonnes à la fois, maintenez la touche `Maj` (Shift) enfoncée en cliquant sur les en-têtes suivants : la première colonne triée a la priorité, la suivante ne départage qu'au sein des groupes de valeurs identiques de la précédente, et ainsi de suite.
-
-                ##### Défilement
-
-                Le tableau charge les lignes au fur et à mesure que vous faites défiler la page, plutôt que par pages numérotées. Les en-têtes de colonnes (et leurs filtres) restent toujours visibles en haut du tableau pendant le défilement.
-
-                ##### Afficher plus de colonnes
-
-                Par défaut, un nombre réduit de colonnes est affiché pour ne pas surcharger la page. Mais vous avez le choix parmi {len(ATTRIBUTIONS.schema.names())} colonnes, ce serait dommage de vous limiter !
-
-                Pour afficher plus de colonnes, cliquez sur le bouton **Colonnes** et cochez les colonnes à afficher.
-
-                ##### Vues sauvegardées (abonné·es)
-
-                Une vue est un ensemble de filtres, de tris et de colonnes affichées que vous avez appliqués. Si vous êtes abonné, le bouton **Sauvegarder la vue** vous permet d'enregistrer la configuration actuelle sous un nom, et le menu **Mes vues** de la rappeler d'un clic plus tard.
-
-                ##### Télécharger le résultat
-
-                Vous pouvez télécharger le résultat de vos filtres et tris, pour les colonnes affichées, en cliquant sur **Télécharger (Excel)**.
-
-                ##### Liens
-
-                Les liens dans les colonnes Identifiant unique, Acheteur et Titulaire vous permettent de consulter une vue qui leur est dédiée
-                (informations, marchés attribués/remportés, etc.)
-
-                """,
+                                                    id="tableau-mode-emploi",
+                                                    children=texte_mode_emploi(jeu),
                                                 ),
                                             ],
                                         ),
@@ -794,14 +800,15 @@ def update_meta(total, total_unique, filter_model, donnees):
 @callback(
     Output("tableau-introduction", "children"),
     Output("dataset_jsonld", "children"),
+    Output("tableau-mode-emploi", "children"),
     Input("tableau_grid", "persistence"),
     prevent_initial_call=True,
 )
 def update_introduction(persistence):
-    """Texte d'introduction et JSON-LD suivent le jeu affiché après bascule
-    (le layout les rend déjà pour le jeu de départ)."""
+    """Texte d'introduction, JSON-LD et mode d'emploi suivent le jeu affiché
+    après bascule (le layout les rend déjà pour le jeu de départ)."""
     jeu = jeu_depuis_persistence(persistence)
-    return texte_introduction(jeu), [dataset_jsonld(jeu)]
+    return texte_introduction(jeu), [dataset_jsonld(jeu)], texte_mode_emploi(jeu)
 
 
 register_filter_pills_callbacks(
