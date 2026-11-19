@@ -20,14 +20,14 @@ NAME = "Recherche"
 _STAT_STYLE = {"fontWeight": "bold", "color": "var(--primary-color-text)"}
 
 
-#: Largeurs fixes des colonnes de résultats, en pixels. Les clés d'identifiant
-#: et de nom sont données sans préfixe : les grilles acheteurs et titulaires
-#: ont la même structure, seul le préfixe des deux premières colonnes change.
+#: Largeurs fixes des colonnes de résultats, en pixels. La clé du nom est
+#: donnée sans préfixe : les grilles acheteurs et titulaires ont la même
+#: structure, seul le préfixe de la colonne du nom change.
 _RESULT_COLUMN_WIDTHS = {
-    "_id": 173,
-    "_nom": 247,
+    "_nom": 290,
     "Département": 135,
-    "Marchés": 95,
+    "Attributions": 105,
+    "Appels d'offres": 120,
 }
 
 
@@ -45,9 +45,14 @@ def _result_column_defs(dff: pl.DataFrame) -> list[dict]:
     Les largeurs sont fixes (cf. `_RESULT_COLUMN_WIDTHS`) : `flex` est donc
     absent du `defaultColDef` de la grille, sinon AG Grid étirerait les
     colonnes pour occuper toute la largeur et ignorerait ces valeurs.
+
+    Les identifiants `acheteur_id` / `titulaire_id` ne sont pas affichés
+    (le nom porte les liens) mais restent dans les données de la grille.
     """
     defs = []
     for col in dff.columns:
+        if col in ("acheteur_id", "titulaire_id"):
+            continue
         meta = ATTRIBUTIONS.data_schema.get(col, {})
         col_def = {
             "field": col,

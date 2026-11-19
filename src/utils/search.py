@@ -15,13 +15,20 @@ def search_org(dff: pl.DataFrame, query: str, org_type: str) -> pl.DataFrame:
     :param dff: Polars DataFrame built by `build_org_frame`
     :param query: User search string
     :param org_type: 'acheteur' or 'titulaire'
-    :return: Matching organisations (id, nom, Département, Marchés), empty
-        when the query holds nothing to search for
+    :return: Matching organisations (id, nom, Département, Attributions, plus
+        Appels d'offres for acheteurs), sorted by Attributions descending;
+        empty when the query holds nothing to search for
     """
     # Normalize query the same way `build_org_frame` normalized the frame:
     # lowercase, no accents, hyphens as spaces.
     normalized_query = normalize_text(query.strip()).lower().replace("-", " ")
     tokens = [" " + token for token in normalized_query.split() if token]
+
+    # Counters built by `build_org_frame`: open calls for tenders exist for
+    # acheteurs only (#152).
+    compteurs = ["Attributions"]
+    if org_type == "acheteur":
+        compteurs.append("Appels d'offres")
 
     # Blank query, or hyphens and spaces only: no token, so no result (and
     # `pl.sum_horizontal` would fail on an empty list). Same columns as a
@@ -32,8 +39,8 @@ def search_org(dff: pl.DataFrame, query: str, org_type: str) -> pl.DataFrame:
                 f"{org_type}_id": pl.String,
                 f"{org_type}_nom": pl.String,
                 "Département": pl.String,
-                "Marchés": dff.schema["Marchés"],
             }
+            | {c: dff.schema[c] for c in compteurs}
         )
 
     # Columns kept for display only: what is searchable is set by
@@ -61,11 +68,12 @@ def search_org(dff: pl.DataFrame, query: str, org_type: str) -> pl.DataFrame:
 
     # Column selection
     if org_type == "acheteur":
-        dff = dff.select(colonnes_affichees + ["Marchés", COLONNE_RECHERCHE])
+        dff = dff.select(colonnes_affichees + compteurs + [COLONNE_RECHERCHE])
     if org_type == "titulaire":
         dff = dff.select(
             colonnes_affichees
-            + ["Marchés", "titulaire_typeIdentifiant", COLONNE_RECHERCHE]
+            + compteurs
+            + ["titulaire_typeIdentifiant", COLONNE_RECHERCHE]
         )
 
     # Apply and filter
@@ -88,8 +96,8 @@ def search_org(dff: pl.DataFrame, query: str, org_type: str) -> pl.DataFrame:
         ).alias("Département")
     )
 
-    dff = dff.select(f"{org_type}_id", f"{org_type}_nom", "Département", "Marchés")
+    dff = dff.select(f"{org_type}_id", f"{org_type}_nom", "Département", *compteurs)
     dff = dff.group_by(f"{org_type}_id", f"{org_type}_nom", "Département").sum()
-    dff = dff.sort("Marchés", descending=True)
+    dff = dff.sort("Attributions", descending=True)
 
     return dff

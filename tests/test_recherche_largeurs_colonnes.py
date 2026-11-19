@@ -2,7 +2,7 @@
 
 Les deux grilles (acheteurs et titulaires) sont construites par la même
 fonction : les largeurs doivent s'appliquer aux deux, par position de colonne,
-quel que soit le préfixe de l'identifiant et du nom.
+quel que soit le préfixe du nom.
 
 Ces tests vérifient le câblage, pas les valeurs : les largeurs sont un réglage
 visuel que l'on ajuste à l'œil, et les figer ici ferait échouer la suite à
@@ -19,24 +19,28 @@ from src.pages.recherche import _RESULT_COLUMN_WIDTHS, _result_column_defs
 
 def _resultats(org_type: str) -> pl.DataFrame:
     """Colonnes renvoyées par `search_org`, dans leur ordre d'affichage."""
-    return pl.DataFrame(
-        {
-            f"{org_type}_id": ["12345678900011"],
-            f"{org_type}_nom": ["ORGANISATION 1"],
-            "Département": ["Paris (75)"],
-            "Marchés": [12],
-        }
-    )
+    colonnes = {
+        f"{org_type}_id": ["12345678900011"],
+        f"{org_type}_nom": ["ORGANISATION 1"],
+        "Département": ["Paris (75)"],
+        "Attributions": [12],
+    }
+    if org_type == "acheteur":
+        colonnes["Appels d'offres"] = [3]
+    return pl.DataFrame(colonnes)
 
 
 @pytest.mark.parametrize("org_type", ["acheteur", "titulaire"])
 def test_chaque_colonne_recoit_sa_largeur(org_type):
     defs = {d["field"]: d for d in _result_column_defs(_resultats(org_type))}
 
-    assert defs[f"{org_type}_id"]["width"] == _RESULT_COLUMN_WIDTHS["_id"]
     assert defs[f"{org_type}_nom"]["width"] == _RESULT_COLUMN_WIDTHS["_nom"]
     assert defs["Département"]["width"] == _RESULT_COLUMN_WIDTHS["Département"]
-    assert defs["Marchés"]["width"] == _RESULT_COLUMN_WIDTHS["Marchés"]
+    assert defs["Attributions"]["width"] == _RESULT_COLUMN_WIDTHS["Attributions"]
+    if org_type == "acheteur":
+        assert (
+            defs["Appels d'offres"]["width"] == _RESULT_COLUMN_WIDTHS["Appels d'offres"]
+        )
 
 
 @pytest.mark.parametrize("org_type", ["acheteur", "titulaire"])

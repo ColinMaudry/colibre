@@ -4,7 +4,7 @@ import logging
 import polars as pl
 from httpx import HTTPError, get
 
-from src.datasets import ATTRIBUTIONS
+from src.datasets import APPELS_DOFFRES, ATTRIBUTIONS, JeuDeDonnees
 from src.db import get_cursor, query_marches
 from src.utils import logger
 from src.utils.cache import cache
@@ -125,10 +125,11 @@ def prepare_dashboard_data(
     )
 
 
-def build_org_frame(org_type: str) -> pl.DataFrame:
-    org_cols = [
+def _org_cols(jeu: JeuDeDonnees, org_type: str) -> list[str]:
+    """Colonnes `{org_type}_*` de `jeu`, hors coordonnées et distance."""
+    return [
         c
-        for c in ATTRIBUTIONS.schema.names()
+        for c in jeu.schema.names()
         if c.startswith(f"{org_type}_")
         and c
         not in (
@@ -137,19 +138,57 @@ def build_org_frame(org_type: str) -> pl.DataFrame:
             f"{org_type}_distance",
         )
     ]
-    select_list = ", ".join(org_cols)
-    group_list = ", ".join(org_cols)
+
+
+def _acheteurs_sql() -> str:
+    """Acheteurs des attributions et des appels d'offres, une ligne par
+    `acheteur_id` (#152).
+
+    Pour les colonnes communes aux deux schémas, la valeur des attributions
+    prime, à défaut celle des AO. Les deux côtés sont agrégés par
+    `acheteur_id` seul : grouper les attributions sur toutes leurs colonnes
+    donnerait une ligne par graphie d'un même SIRET, chacune avec le même
+    compte d'AO, que `search_org` additionnerait. Les lignes sans
+    `acheteur_id` sont exclues.
+    """
+    cols_a = [c for c in _org_cols(ATTRIBUTIONS, "acheteur") if c != "acheteur_id"]
+    cols_o = set(_org_cols(APPELS_DOFFRES, "acheteur"))
+    communes = [c for c in cols_a if c in cols_o]
+    a_cols = ", ".join(f'any_value("{c}") AS "{c}"' for c in cols_a)
+    o_cols = ", ".join(f'any_value("{c}") AS "{c}"' for c in communes)
+    select = ", ".join(
+        f'COALESCE(a."{c}", o."{c}") AS "{c}"' if c in communes else f'a."{c}"'
+        for c in cols_a
+    )
+    return (
+        f'WITH a AS (SELECT acheteur_id, {a_cols}, COUNT(*) AS n FROM "{ATTRIBUTIONS.table}" '
+        "WHERE acheteur_id IS NOT NULL GROUP BY acheteur_id), "
+        f"o AS (SELECT acheteur_id, {o_cols}, "
+        "COUNT(DISTINCT (\"sourceDataset\", id)) FILTER (WHERE statut = 'ouvert') AS n_ao "
+        f'FROM "{APPELS_DOFFRES.table}" WHERE acheteur_id IS NOT NULL GROUP BY acheteur_id) '
+        f"SELECT acheteur_id, {select}, "
+        'COALESCE(a.n, 0) AS "Attributions", '
+        'COALESCE(o.n_ao, 0) AS "Appels d\'offres" '
+        "FROM a FULL OUTER JOIN o USING (acheteur_id)"
+    )
+
+
+def build_org_frame(org_type: str) -> pl.DataFrame:
+    if org_type == "acheteur":
+        org_sql = _acheteurs_sql()
+    else:
+        org_list = ", ".join(_org_cols(ATTRIBUTIONS, org_type))
+        org_sql = (
+            f'SELECT {org_list}, COUNT(*) AS "Attributions" '
+            f'FROM "{ATTRIBUTIONS.table}" GROUP BY {org_list}'
+        )
     # Colonne technique de recherche (#150) : les champs cherchés par
     # `search_org`, concaténés, en minuscules, sans accents ni traits d'union.
     # Précalculée ici une fois au démarrage plutôt qu'à chaque recherche.
     concat = f"' ' || concat_ws(' ', {', '.join(champs_recherches(org_type))})"
     sans_tirets = f"replace({concat}, '-', ' ')"
     recherche = f"lower({normalize_text_sql(sans_tirets)})"
-    sql = (
-        f'SELECT *, {recherche} AS "{COLONNE_RECHERCHE}" '
-        f'FROM (SELECT {select_list}, COUNT(*) AS "Marchés" '
-        f"FROM attributions GROUP BY {group_list})"
-    )
+    sql = f'SELECT *, {recherche} AS "{COLONNE_RECHERCHE}" FROM ({org_sql})'
     return get_cursor().execute(sql).pl()
 
 

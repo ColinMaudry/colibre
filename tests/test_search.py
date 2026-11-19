@@ -6,22 +6,24 @@ désormais en production.
 synthétique : c'est elle qui précalcule la colonne de recherche.
 """
 
+import polars as pl
 import pytest
 
 import src.utils.data as data
-from src.datasets import ATTRIBUTIONS
+from src.datasets import APPELS_DOFFRES, ATTRIBUTIONS
 from src.utils.search import search_org
 from src.utils.text_normalization import champs_recherches
 
 
 @pytest.fixture
 def con_decp():
-    """Table `attributions` synthétique : deux organismes de Nîmes, une autre
-    métropole, un nom avec trait d'union.
+    """Tables `attributions` (deux organismes de Nîmes, une autre métropole,
+    un nom avec trait d'union) et `appels_doffres` (vide) synthétiques.
 
-    La table porte toutes les colonnes `acheteur_*` du schéma réel, car
-    `build_org_frame` groupe sur `ATTRIBUTIONS.schema.names()` ; seules celles que cherche
-    `search_org` sont renseignées."""
+    Les tables portent toutes les colonnes `acheteur_*` des schémas réels, car
+    `build_org_frame` les lit dans `ATTRIBUTIONS.schema` et
+    `APPELS_DOFFRES.schema` ; seules celles que cherche `search_org` sont
+    renseignées."""
     import duckdb
 
     colonnes = [c for c in ATTRIBUTIONS.schema.names() if c.startswith("acheteur_")]
@@ -31,6 +33,14 @@ def con_decp():
         "CREATE TABLE attributions ("
         + ", ".join(f'"{c}" VARCHAR' for c in colonnes)
         + ")"
+    )
+    colonnes_ao = [
+        c for c in APPELS_DOFFRES.schema.names() if c.startswith("acheteur_")
+    ]
+    con.execute(
+        "CREATE TABLE appels_doffres ("
+        + ", ".join(f'"{c}" VARCHAR' for c in colonnes_ao)
+        + ', "sourceDataset" VARCHAR, id VARCHAR, statut VARCHAR)'
     )
     con.executemany(
         f"INSERT INTO attributions ({', '.join(renseignees)}) VALUES (?, ?, ?, ?, ?)",
@@ -113,3 +123,27 @@ def test_colonne_de_recherche_absente_du_resultat(frame_acheteurs):
     resultats = search_org(frame_acheteurs, "nimes", "acheteur")
 
     assert COLONNE_RECHERCHE not in resultats.columns
+
+
+def test_recherche_n_affiche_pas_les_identifiants(frame_acheteurs):
+    """Les identifiants restent dans les données (les callbacks les lisent)
+    mais ne sont pas des colonnes de la grille de résultats."""
+    import src.app  # noqa: F401  # instancie Dash avant l'import de la page
+    from src.pages.recherche import _result_column_defs
+
+    for org_type in ("acheteur", "titulaire"):
+        resultats = pl.DataFrame(
+            {
+                f"{org_type}_id": ["1"],
+                f"{org_type}_nom": ["X"],
+                "Département": ["Gard (30)"],
+                "Attributions": [1],
+            }
+        )
+        champs = [d["field"] for d in _result_column_defs(resultats)]
+        assert "acheteur_id" not in champs
+        assert "titulaire_id" not in champs
+        assert f"{org_type}_nom" in champs
+
+    resultats = search_org(frame_acheteurs, "nimes", "acheteur")
+    assert "acheteur_id" in resultats.columns
