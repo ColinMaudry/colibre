@@ -95,7 +95,7 @@ def health():
     périmées sans que rien ne le signale.
     """
     try:
-        get_cursor().execute("SELECT 1 FROM decp LIMIT 1").fetchone()
+        get_cursor().execute("SELECT 1 FROM attributions LIMIT 1").fetchone()
         construites_le = datetime.fromtimestamp(
             Path(DB_PATH).stat().st_mtime, tz=timezone.utc
         )

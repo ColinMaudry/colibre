@@ -2,7 +2,7 @@
 à la casse et aux accents, sur des noms en casse normale accentuée — le format
 désormais en production.
 
-`build_org_frame` est exécutée pour de vrai contre une table `decp`
+`build_org_frame` est exécutée pour de vrai contre une table `attributions`
 synthétique : c'est elle qui précalcule la colonne de recherche.
 """
 
@@ -15,7 +15,7 @@ from src.utils.text_normalization import champs_recherches
 
 @pytest.fixture
 def con_decp():
-    """Table `decp` synthétique : deux organismes de Nîmes, une autre
+    """Table `attributions` synthétique : deux organismes de Nîmes, une autre
     métropole, un nom avec trait d'union.
 
     La table porte toutes les colonnes `acheteur_*` du schéma réel, car
@@ -27,10 +27,12 @@ def con_decp():
     renseignees = champs_recherches("acheteur")
     con = duckdb.connect(":memory:")
     con.execute(
-        "CREATE TABLE decp (" + ", ".join(f'"{c}" VARCHAR' for c in colonnes) + ")"
+        "CREATE TABLE attributions ("
+        + ", ".join(f'"{c}" VARCHAR' for c in colonnes)
+        + ")"
     )
     con.executemany(
-        f"INSERT INTO decp ({', '.join(renseignees)}) VALUES (?, ?, ?, ?, ?)",
+        f"INSERT INTO attributions ({', '.join(renseignees)}) VALUES (?, ?, ?, ?, ?)",
         [
             ("210540000001", "Mairie de Nîmes", "Gard", "30", "Nîmes"),
             ("210540000002", "Nîmes Métropole", "Gard", "30", "Nîmes"),

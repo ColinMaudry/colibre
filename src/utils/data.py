@@ -219,7 +219,7 @@ def build_org_frame(org_type: str) -> pl.DataFrame:
     sql = (
         f'SELECT *, {recherche} AS "{COLONNE_RECHERCHE}" '
         f'FROM (SELECT {select_list}, COUNT(*) AS "Marchés" '
-        f"FROM decp GROUP BY {group_list})"
+        f"FROM attributions GROUP BY {group_list})"
     )
     return get_cursor().execute(sql).pl()
 

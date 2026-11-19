@@ -3,10 +3,11 @@ import importlib
 import os
 import time
 
+import duckdb
 import polars as pl
 import pytest
 
-from src.db import should_rebuild
+from src.db import _load_ao_frame, build_database, should_rebuild
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -52,7 +53,7 @@ def _base_au_schema_courant(db) -> None:
 
 def test_should_rebuild_when_db_missing(parquet_and_db):
     parquet, db = parquet_and_db
-    assert should_rebuild(db, parquet) is True
+    assert should_rebuild(db, [parquet]) is True
 
 
 def test_should_rebuild_prod_when_parquet_newer(parquet_and_db, monkeypatch):
@@ -64,7 +65,7 @@ def test_should_rebuild_prod_when_parquet_newer(parquet_and_db, monkeypatch):
     os.utime(parquet, (now + 10, now + 10))
     monkeypatch.setenv("DEVELOPMENT", "false")
     monkeypatch.setattr("src.db.get_last_modified", lambda p: parquet.stat().st_mtime)
-    assert should_rebuild(db, parquet) is True
+    assert should_rebuild(db, [parquet]) is True
 
 
 def test_should_not_rebuild_prod_when_parquet_older(parquet_and_db, monkeypatch):
@@ -76,7 +77,7 @@ def test_should_not_rebuild_prod_when_parquet_older(parquet_and_db, monkeypatch)
     os.utime(db, (now + 10, now + 10))
     monkeypatch.setenv("DEVELOPMENT", "false")
     monkeypatch.setattr("src.db.get_last_modified", lambda p: parquet.stat().st_mtime)
-    assert should_rebuild(db, parquet) is False
+    assert should_rebuild(db, [parquet]) is False
 
 
 def test_should_not_rebuild_dev_even_when_parquet_newer(parquet_and_db, monkeypatch):
@@ -88,7 +89,7 @@ def test_should_not_rebuild_dev_even_when_parquet_newer(parquet_and_db, monkeypa
     os.utime(parquet, (now + 10, now + 10))
     monkeypatch.setenv("DEVELOPMENT", "true")
     monkeypatch.delenv("REBUILD_DUCKDB", raising=False)
-    assert should_rebuild(db, parquet) is False
+    assert should_rebuild(db, [parquet]) is False
 
 
 def test_should_rebuild_dev_when_rebuild_forced(parquet_and_db, monkeypatch):
@@ -101,7 +102,49 @@ def test_should_rebuild_dev_when_rebuild_forced(parquet_and_db, monkeypatch):
     monkeypatch.setenv("DEVELOPMENT", "true")
     monkeypatch.setenv("REBUILD_DUCKDB", "true")
     monkeypatch.setattr("src.db.get_last_modified", lambda p: parquet.stat().st_mtime)
-    assert should_rebuild(db, parquet) is True
+    assert should_rebuild(db, [parquet]) is True
+
+
+def test_should_rebuild_si_parquet_ao_plus_recent(parquet_and_db, monkeypatch):
+    """La base est à jour vis-à-vis du parquet des attributions, mais celui des
+    appels d'offres est plus récent qu'elle : il faut reconstruire."""
+    parquet, db = parquet_and_db
+    _base_au_schema_courant(db)
+    now = time.time()
+    os.utime(db, (now, now))
+    parquet_ao = "ao.parquet"
+    monkeypatch.setattr(
+        "src.db.get_last_modified",
+        lambda p: now + 10 if p == parquet_ao else now - 10,
+    )
+    assert should_rebuild(db, [str(parquet), parquet_ao]) is True
+
+
+def test_load_ao_frame_conversions():
+    df = _load_ao_frame("tests/test_ao.parquet")
+    lot1 = df.filter(pl.col("uid") == "boamp_24-1_1").row(0, named=True)
+    assert lot1["techniques"] == "Accord-cadre, SAD"
+    assert lot1["rectifie"] == "oui"
+    assert df.schema["dateLimiteReponse"] == pl.Date
+    # 23:30 UTC = 00:30 à Paris, le lendemain
+    assert lot1["dateLimiteReponse"] == datetime.date(2026, 11, 20)
+    joue = df.filter(pl.col("uid") == "joue_100-2026_0").row(0, named=True)
+    assert joue["acheteur_nom"] == "[Inconnu de l'INSEE (999)]"
+    sans = df.filter(pl.col("uid") == "boamp_24-3_0").row(0, named=True)
+    assert sans["acheteur_nom"] == "Mairie sans SIRET"
+    # tri par datePublicationInitiale décroissante
+    assert df["uid"].to_list()[0] in {"boamp_24-1_1", "boamp_24-1_2"}
+
+
+def test_build_database_cree_les_deux_tables(tmp_path):
+    build_database(tmp_path / "t.duckdb")
+    with duckdb.connect(str(tmp_path / "t.duckdb"), read_only=True) as c:
+        tables = {r[0] for r in c.execute("SHOW TABLES").fetchall()}
+        assert {"attributions", "appels_doffres"} <= tables and "decp" not in tables
+        cols = {r[0] for r in c.execute("DESCRIBE appels_doffres").fetchall()}
+        assert {"objet_normalise", "acheteur_nom_normalise"} <= cols
+        assert "titulaire_nom_normalise" not in cols
+        assert c.execute("SELECT COUNT(*) FROM appels_doffres").fetchone()[0] == 4
 
 
 @pytest.fixture
@@ -188,7 +231,7 @@ def test_build_filters_donnees_actuelles(built_db):
     import duckdb
 
     with duckdb.connect(str(built_db), read_only=True) as c:
-        rows = c.execute("SELECT uid FROM decp ORDER BY uid").fetchall()
+        rows = c.execute("SELECT uid FROM attributions ORDER BY uid").fetchall()
     assert [r[0] for r in rows] == ["1", "2"]
 
 
@@ -196,7 +239,9 @@ def test_build_converts_booleans_to_oui_non(built_db):
     import duckdb
 
     with duckdb.connect(str(built_db), read_only=True) as c:
-        values = c.execute("SELECT marcheInnovant FROM decp ORDER BY uid").fetchall()
+        values = c.execute(
+            "SELECT marcheInnovant FROM attributions ORDER BY uid"
+        ).fetchall()
     assert [v[0] for v in values] == ["oui", "non"]
 
 
@@ -205,7 +250,7 @@ def test_build_replaces_null_org_names(built_db):
 
     with duckdb.connect(str(built_db), read_only=True) as c:
         titulaire_2 = c.execute(
-            "SELECT titulaire_nom FROM decp WHERE uid = '2'"
+            "SELECT titulaire_nom FROM attributions WHERE uid = '2'"
         ).fetchone()
     assert titulaire_2[0] == "[Inconnu de l'INSEE (567)]"
 
@@ -216,7 +261,7 @@ def test_build_creates_derived_tables(built_db):
     with duckdb.connect(str(built_db), read_only=True) as c:
         tables = {r[0] for r in c.execute("SHOW TABLES").fetchall()}
     assert {
-        "decp",
+        "attributions",
         "acheteurs_marches",
         "titulaires_marches",
         "acheteurs_departement",
@@ -328,7 +373,7 @@ def test_concurrent_build_serialized(tmp_path, monkeypatch):
             with open(lock_path, "w") as lf:
                 fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
                 try:
-                    if db.should_rebuild(db_path, parquet_path):
+                    if db.should_rebuild(db_path, [str(parquet_path)]):
                         db.build_database(db_path)
                 finally:
                     fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
@@ -409,7 +454,7 @@ def test_build_ajoute_la_colonne_objet_normalise(built_db):
     from src.utils.text_normalization import normalize_text
 
     with duckdb.connect(str(built_db), read_only=True) as c:
-        rows = c.execute("SELECT objet, objet_normalise FROM decp").fetchall()
+        rows = c.execute("SELECT objet, objet_normalise FROM attributions").fetchall()
 
     assert ("Études", "Etudes") in rows
     assert all(normalise == normalize_text(objet) for objet, normalise in rows)
@@ -426,7 +471,7 @@ def test_build_ajoute_les_colonnes_nom_normalisees(built_db):
     with duckdb.connect(str(built_db), read_only=True) as c:
         rows = c.execute(
             "SELECT acheteur_nom, acheteur_nom_normalise, "
-            "titulaire_nom, titulaire_nom_normalise FROM decp"
+            "titulaire_nom, titulaire_nom_normalise FROM attributions"
         ).fetchall()
 
     assert (
@@ -463,11 +508,11 @@ def test_schema_tolere_une_base_sans_colonne_normalisee():
     l'import de `src.db` (seuls les filtres Objet doivent échouer)."""
     import duckdb
 
-    from src.db import _load_schema
+    from src.db import load_schema
 
     con = duckdb.connect(":memory:")
-    con.execute("CREATE TABLE decp (uid VARCHAR, objet VARCHAR)")
-    assert _load_schema(con).names() == ["uid", "objet"]
+    con.execute("CREATE TABLE attributions (uid VARCHAR, objet VARCHAR)")
+    assert load_schema(con, "attributions").names() == ["uid", "objet"]
 
-    con.execute("ALTER TABLE decp ADD COLUMN objet_normalise VARCHAR")
-    assert _load_schema(con).names() == ["uid", "objet"]
+    con.execute("ALTER TABLE attributions ADD COLUMN objet_normalise VARCHAR")
+    assert load_schema(con, "attributions").names() == ["uid", "objet"]

@@ -46,6 +46,112 @@ _TEST_DATA = [
 ]
 _PARQUET_PATH = Path(os.path.abspath("tests/test.parquet"))
 
+
+def _ligne_ao(
+    uid: str,
+    lot_id: str,
+    acheteur_id: str | None,
+    acheteur_nom: str | None,
+    statut: str,
+    date_publication: datetime.date,
+    date_limite: datetime.datetime | None,
+    techniques: list[str],
+    rectifie: bool,
+    url_avis: str,
+) -> dict:
+    """Une ligne d'appel d'offres de test ; voir `_TEST_DATA_AO`."""
+    localisation = {
+        "123": ("75", "Paris", "Paris"),
+        "999": ("35", "Ille-et-Vilaine", "Rennes"),
+    }.get(acheteur_id, (None, None, None))
+    return {
+        "uid": uid,
+        "id": uid.split("_")[1],
+        "lotId": lot_id,
+        "acheteur_id": acheteur_id,
+        "acheteur_nom": acheteur_nom,
+        "statut": statut,
+        "datePublicationInitiale": date_publication,
+        "dateLimiteReponse": date_limite,
+        "techniques": techniques,
+        "rectifie": rectifie,
+        "urlAvis": url_avis,
+        "objet": f"Objet AO {uid}",
+        "lotIntitule": f"Lot {lot_id}",
+        "sourceDataset": uid.split("_")[0],
+        "sourceFile": "test.xml",
+        "acheteur_departement_code": localisation[0],
+        "acheteur_departement_nom": localisation[1],
+        "acheteur_commune_nom": localisation[2],
+        "type": "Services",
+        "procedure": "Procédure adaptée",
+        "montantEstime": 1000.0,
+        "codeCPV": "71600000",
+    }
+
+
+_UTC = datetime.timezone.utc
+_URL_BOAMP_24_1 = 'https://www.boamp.fr/pages/avis/?q=idweb:"24-1"'
+_TEST_DATA_AO = [
+    _ligne_ao(
+        "boamp_24-1_1",
+        "1",
+        "123",
+        "ACHETEUR 1",
+        "ouvert",
+        datetime.date(2026, 11, 1),
+        datetime.datetime(2026, 11, 19, 23, 30, tzinfo=_UTC),
+        ["Accord-cadre", "SAD"],
+        True,
+        _URL_BOAMP_24_1,
+    ),
+    _ligne_ao(
+        "boamp_24-1_2",
+        "2",
+        "123",
+        "ACHETEUR 1",
+        "clos",
+        datetime.date(2026, 11, 1),
+        datetime.datetime(2026, 11, 10, 10, 0, tzinfo=_UTC),
+        [],
+        False,
+        _URL_BOAMP_24_1,
+    ),
+    _ligne_ao(
+        "joue_100-2026_0",
+        "0",
+        "999",
+        None,
+        "ouvert",
+        datetime.date(2026, 10, 15),
+        datetime.datetime(2026, 12, 1, 12, 0, tzinfo=_UTC),
+        [],
+        False,
+        "https://ted.europa.eu/fr/notice/-/detail/100-2026",
+    ),
+    _ligne_ao(
+        "boamp_24-3_0",
+        "0",
+        None,
+        "Mairie sans SIRET",
+        "clos",
+        datetime.date(2025, 6, 1),
+        None,
+        [],
+        False,
+        'https://www.boamp.fr/pages/avis/?q=idweb:"24-3"',
+    ),
+]
+# Types du parquet publié : sans `schema_overrides`, Polars ne saurait pas
+# typer les listes vides ni les colonnes entièrement nulles.
+_TEST_DATA_AO_TYPES = {
+    "dateLimiteReponse": pl.Datetime("us", "UTC"),
+    "datePublicationInitiale": pl.Date,
+    "techniques": pl.List(pl.String),
+    "rectifie": pl.Boolean,
+}
+_AO_PARQUET_PATH = Path(os.path.abspath("tests/test_ao.parquet"))
+
 # Base DuckDB de test ISOLÉE : src.db lit le chemin via DUCKDB_PATH (défaut
 # ./colibre.duckdb). On la place dans tests/ pour ne JAMAIS toucher au colibre.duckdb
 # de dev/prod — plus besoin de sauvegarder/restaurer. Le nom colibre.duckdb
@@ -63,6 +169,13 @@ _SCHEMA_CACHE = Path(os.path.abspath("tests/schema.cache.json"))
 shutil.copyfile(_SCHEMA_FIXTURE, _SCHEMA_CACHE)
 os.environ["DATA_SCHEMA_CACHE"] = str(_SCHEMA_CACHE)
 os.environ.pop("DATA_SCHEMA_PATH", None)
+
+# Même principe pour le schéma des appels d'offres.
+_SCHEMA_AO_FIXTURE = Path(os.path.abspath("tests/schema_ao.fixture.json"))
+_SCHEMA_AO_CACHE = Path(os.path.abspath("tests/schema_ao.cache.json"))
+shutil.copyfile(_SCHEMA_AO_FIXTURE, _SCHEMA_AO_CACHE)
+os.environ["DATA_AO_SCHEMA_CACHE"] = str(_SCHEMA_AO_CACHE)
+os.environ.pop("DATA_AO_SCHEMA_PATH", None)
 
 # Base users partagée par les tests qui démarrent l'app complète (Selenium) :
 # on COPIE le fixture committé vers une base jetable (users.runtime.sqlite,
@@ -89,6 +202,9 @@ def _cleanup_db_artifacts() -> None:
 # DuckDB at import time depuis DUCKDB_PATH). Garantit un parquet de test frais et
 # une base de test vierge (reconstruite à partir des données de test).
 pl.DataFrame(_TEST_DATA).write_parquet(_PARQUET_PATH)
+pl.DataFrame(_TEST_DATA_AO, schema_overrides=_TEST_DATA_AO_TYPES).write_parquet(
+    _AO_PARQUET_PATH
+)
 _cleanup_db_artifacts()
 
 
@@ -192,7 +308,7 @@ def objets_maitrise():
 
 @pytest.fixture
 def con_objets():
-    """DuckDB en mémoire avec la table `decp` des tests de filtre sur `objet` :
+    """DuckDB en mémoire avec la table `attributions` des tests de filtre sur `objet` :
     les cinq graphies, deux objets sans rapport, un NULL et une chaîne vide.
     Les colonnes normalisées sont calculées comme au build
     (`normalize_text_sql`). Les noms d'organismes sont en casse normale avec
@@ -203,23 +319,28 @@ def con_objets():
 
     con = duckdb.connect(":memory:")
     con.execute(
-        "CREATE TABLE decp (objet VARCHAR, objet_normalise VARCHAR, "
+        "CREATE TABLE attributions (objet VARCHAR, objet_normalise VARCHAR, "
         "acheteur_nom VARCHAR, acheteur_nom_normalise VARCHAR, "
         "titulaire_nom VARCHAR, titulaire_nom_normalise VARCHAR, "
         '"dateNotification" DATE)'
     )
     objets = [*OBJETS_MAITRISE, "Travaux de voirie", "Éclairage public", None, ""]
     con.executemany(
-        'INSERT INTO decp (objet, acheteur_nom, titulaire_nom, "dateNotification") '
+        "INSERT INTO attributions "
+        '(objet, acheteur_nom, titulaire_nom, "dateNotification") '
         "VALUES (?, 'Nîmes Métropole', 'Fréjus SARL', DATE '2025-06-01')",
         [(objet,) for objet in objets],
     )
-    con.execute(f"UPDATE decp SET objet_normalise = {normalize_text_sql('objet')}")
     con.execute(
-        f"UPDATE decp SET acheteur_nom_normalise = {normalize_text_sql('acheteur_nom')}"
+        f"UPDATE attributions SET objet_normalise = {normalize_text_sql('objet')}"
     )
     con.execute(
-        f"UPDATE decp SET titulaire_nom_normalise = {normalize_text_sql('titulaire_nom')}"
+        "UPDATE attributions SET acheteur_nom_normalise = "
+        f"{normalize_text_sql('acheteur_nom')}"
+    )
+    con.execute(
+        "UPDATE attributions SET titulaire_nom_normalise = "
+        f"{normalize_text_sql('titulaire_nom')}"
     )
     return con
 
@@ -249,7 +370,7 @@ _LIGNES_BOOLEENS = [
 
 @pytest.fixture
 def con_booleens():
-    """DuckDB en mémoire avec la table `decp` des tests de filtres booléens
+    """DuckDB en mémoire avec la table `attributions` des tests de filtres booléens
     (#97) : 17 objets non vides, un NULL et une chaîne vide. `objet_normalise`
     est calculée comme au build (`normalize_text_sql`)."""
     import duckdb
@@ -258,15 +379,17 @@ def con_booleens():
 
     con = duckdb.connect(":memory:")
     con.execute(
-        "CREATE TABLE decp (objet VARCHAR, objet_normalise VARCHAR, "
+        "CREATE TABLE attributions (objet VARCHAR, objet_normalise VARCHAR, "
         '"considerationsSociales" VARCHAR, "dateNotification" DATE)'
     )
     con.executemany(
-        'INSERT INTO decp (objet, "considerationsSociales", "dateNotification") '
+        'INSERT INTO attributions (objet, "considerationsSociales", "dateNotification") '
         "VALUES (?, ?, CAST(? AS DATE))",
         _LIGNES_BOOLEENS,
     )
-    con.execute(f"UPDATE decp SET objet_normalise = {normalize_text_sql('objet')}")
+    con.execute(
+        f"UPDATE attributions SET objet_normalise = {normalize_text_sql('objet')}"
+    )
     return con
 
 

@@ -87,7 +87,7 @@ def schema_est_perime(db_path: Path) -> bool:
     return False
 
 
-def should_rebuild(db_path: Path, parquet_path: str) -> bool:
+def should_rebuild(db_path: Path, parquet_paths: list[str]) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
         logger.info("Fichier DuckDB inexistant.")
@@ -101,60 +101,87 @@ def should_rebuild(db_path: Path, parquet_path: str) -> bool:
     force = os.getenv("REBUILD_DUCKDB", "False").lower() == "true"
     if dev and not force:
         return False
-    last_modified: float = get_last_modified(parquet_path)
-    fresh_parquet = last_modified > db_path.stat().st_mtime
-    logger.info(f"Parquet plus récent : {str(fresh_parquet)}")
-    return fresh_parquet
+    db_mtime = db_path.stat().st_mtime
+    for parquet_path in parquet_paths:
+        if get_last_modified(parquet_path) > db_mtime:
+            logger.info(f"Parquet plus récent que la base : {parquet_path}")
+            return True
+    logger.info("Aucun parquet plus récent que la base.")
+    return False
 
 
-def _load_source_frame() -> pl.DataFrame:
-    """Read the source parquet and apply the row-level transforms.
-
-    Kept here (not in utils.py) so src.db has no dependency on utils.
-    Mirrors the behavior previously in utils.get_decp_data().
-    """
-
-    parquet_path: str = os.getenv("DATA_FILE_PARQUET_PATH", "")
+def _scan_parquet(parquet_path: str) -> pl.LazyFrame:
     if not (parquet_path.startswith("http")):
         assert os.path.exists(parquet_path)
     try:
-        lff: pl.LazyFrame = pl.scan_parquet(str(parquet_path))
+        return pl.scan_parquet(str(parquet_path))
     except ComputeError:
         logger.info("Lecture du parquet échouée, nouvelle tentative dans 10s...")
         sleep(10)
-        lff = pl.scan_parquet(str(parquet_path))
+        return pl.scan_parquet(str(parquet_path))
 
-    lff = lff.sort(by=["dateNotification", "uid"], descending=True, nulls_last=True)
-    lff = lff.filter(pl.col("donneesActuelles")).drop("donneesActuelles")
 
-    # booleans_to_strings: true → "oui", false → "non"
-    lff = lff.with_columns(
+def _booleens_en_oui_non(lff: pl.LazyFrame) -> pl.LazyFrame:
+    """true → "oui", false → "non"."""
+    return lff.with_columns(
         pl.col(cs.Boolean)
         .cast(pl.String)
         .str.replace("true", "oui")
         .str.replace("false", "non")
     )
 
-    for col in ["acheteur_nom", "titulaire_nom"]:
-        id_col = col.replace("_nom", "_id")
-        lff = lff.with_columns(
-            pl.when(pl.col(col).is_null())
-            .then(
-                pl.concat_str(
-                    [
-                        pl.lit("[Inconnu de l'INSEE ("),
-                        pl.col(id_col).cast(pl.String),
-                        pl.lit(")]"),
-                    ]
-                )
-            )
-            .otherwise(pl.col(col))
-            # .alias(col) explicite : avec .name.keep(), Polars nomme le résultat
-            # d'après id_col (référencé dans concat_str), ce qui écrasait la
-            # colonne *_id et laissait *_nom inchangé au lieu de l'inverse.
-            .alias(col)
-        )
 
+def _remplacer_nom_inconnu(lff: pl.LazyFrame, col: str) -> pl.LazyFrame:
+    """Remplace un nom nul par « [Inconnu de l'INSEE (<id>)] », si l'id est connu."""
+    id_col = col.replace("_nom", "_id")
+    return lff.with_columns(
+        pl.when(pl.col(col).is_null() & pl.col(id_col).is_not_null())
+        .then(
+            pl.concat_str(
+                [
+                    pl.lit("[Inconnu de l'INSEE ("),
+                    pl.col(id_col).cast(pl.String),
+                    pl.lit(")]"),
+                ]
+            )
+        )
+        .otherwise(pl.col(col))
+        # .alias(col) explicite : avec .name.keep(), Polars nomme le résultat
+        # d'après id_col (référencé dans concat_str), ce qui écrasait la
+        # colonne *_id et laissait *_nom inchangé au lieu de l'inverse.
+        .alias(col)
+    )
+
+
+def _load_attributions_frame(parquet_path: str) -> pl.DataFrame:
+    """Lit le parquet des attributions et applique les transformations par ligne."""
+    lff = _scan_parquet(parquet_path)
+    lff = lff.sort(by=["dateNotification", "uid"], descending=True, nulls_last=True)
+    lff = lff.filter(pl.col("donneesActuelles")).drop("donneesActuelles")
+    lff = _booleens_en_oui_non(lff)
+    for col in ["acheteur_nom", "titulaire_nom"]:
+        lff = _remplacer_nom_inconnu(lff, col)
+    return lff.collect()
+
+
+def _load_ao_frame(parquet_path: str) -> pl.DataFrame:
+    """Lit le parquet des appels d'offres et applique les transformations par
+    ligne, pour que les colonnes soient des chaînes, des nombres ou des
+    `pl.Date`, comme dans les attributions."""
+    lff = _scan_parquet(parquet_path)
+    lff = lff.sort(
+        by=["datePublicationInitiale", "uid"], descending=True, nulls_last=True
+    )
+    lff = _booleens_en_oui_non(lff)
+    # Même forme que `techniques` dans les attributions : les filtres texte
+    # s'appliquent tels quels.
+    lff = lff.with_columns(cs.by_dtype(pl.List(pl.String)).list.join(", "))
+    # Jour de la date limite à l'heure de Paris ; l'heure reste lisible dans
+    # l'avis.
+    lff = lff.with_columns(
+        pl.col("dateLimiteReponse").dt.convert_time_zone("Europe/Paris").dt.date()
+    )
+    lff = _remplacer_nom_inconnu(lff, "acheteur_nom")
     return lff.collect()
 
 
@@ -171,7 +198,8 @@ def _load_source_frame() -> pl.DataFrame:
 #   2 : #128 ajoute nb_marches à acheteurs_departement et titulaires_departement
 #   3 : #147 ajoute objet_normalise à decp
 #   4 : #150 ajoute acheteur_nom_normalise et titulaire_nom_normalise à decp
-SCHEMA_VERSION = 4
+#   5 : #152 renomme decp en attributions, ajoute appels_doffres
+SCHEMA_VERSION = 5
 
 # Colonnes techniques précalculées à la construction (#147). Elles servent aux
 # filtres, jamais à l'affichage : `schema` ne les contient pas, donc ni les
@@ -179,28 +207,28 @@ SCHEMA_VERSION = 4
 _TECHNICAL_COLUMNS = set(NORMALIZED_COLUMNS.values())
 
 
-def _load_schema(c: duckdb.DuckDBPyConnection) -> pl.Schema:
-    """Schéma visible de `decp`, sans les colonnes techniques.
+def load_schema(c: duckdb.DuckDBPyConnection, table: str) -> pl.Schema:
+    """Schéma visible de `table`, sans les colonnes techniques.
 
     Filtré côté Python plutôt qu'avec `SELECT * EXCLUDE (...)` : si la
     reconstruction échoue et que `_ensure_database` réutilise une ancienne base
     sans ces colonnes, `EXCLUDE` d'une colonne absente lèverait une erreur à
     l'import et ferait tomber tout le site, pas seulement les filtres Objet.
     """
-    full = c.execute("SELECT * FROM decp LIMIT 0").pl().schema
+    full = c.execute(f"SELECT * FROM {table} LIMIT 0").pl().schema
     return pl.Schema({n: t for n, t in full.items() if n not in _TECHNICAL_COLUMNS})
 
 
 # Extraites en constantes de module (plutôt qu'inline dans build_database)
 # pour que tests/seo/test_tables_nb_marches.py puisse exécuter cette logique
-# de regroupement contre une table `decp` synthétique, sans dépendre du jeu
+# de regroupement contre une table `attributions` synthétique, sans dépendre du jeu
 # de données partagé de tests/conftest.py (qui ne contient qu'une ligne et ne
 # peut donc pas mettre en évidence un bug de duplication par graphie de nom).
 SQL_ACHETEURS_DEPARTEMENT = (
     "CREATE TABLE acheteurs_departement AS "
     "SELECT acheteur_id, any_value(acheteur_nom) AS acheteur_nom, "
     "acheteur_departement_code, COUNT(DISTINCT uid) AS nb_marches "
-    "FROM decp GROUP BY acheteur_id, acheteur_departement_code "
+    "FROM attributions GROUP BY acheteur_id, acheteur_departement_code "
     "ORDER BY nb_marches DESC, acheteur_id"
 )
 
@@ -208,9 +236,33 @@ SQL_TITULAIRES_DEPARTEMENT = (
     "CREATE TABLE titulaires_departement AS "
     "SELECT titulaire_id, any_value(titulaire_nom) AS titulaire_nom, "
     "titulaire_departement_code, COUNT(DISTINCT uid) AS nb_marches "
-    "FROM decp GROUP BY titulaire_id, titulaire_departement_code "
+    "FROM attributions GROUP BY titulaire_id, titulaire_departement_code "
     "ORDER BY nb_marches DESC, titulaire_id"
 )
+
+
+def _create_table(
+    w: duckdb.DuckDBPyConnection, table: str, frame: pl.DataFrame, db_path: Path
+) -> None:
+    """Crée `table` à partir de `frame`, avec les colonnes normalisées de
+    `NORMALIZED_COLUMNS` dont la colonne source existe dans `frame`."""
+    # Passage par un parquet de staging pour que DuckDB le lise nativement
+    # (évite la dépendance à pyarrow pour le transfert Polars → DuckDB).
+    staging_parquet = db_path.with_suffix(f".{table}.staging.parquet")
+    frame.write_parquet(str(staging_parquet))
+    try:
+        normalized_columns = "".join(
+            f", {normalize_text_sql(col)} AS {name}"
+            for col, name in NORMALIZED_COLUMNS.items()
+            if col in frame.columns
+        )
+        w.execute(
+            f"CREATE TABLE {table} AS SELECT *{normalized_columns} "
+            f"FROM read_parquet('{staging_parquet}')"
+        )
+    finally:
+        if staging_parquet.exists():
+            staging_parquet.unlink()
 
 
 def build_database(db_path: Path) -> None:
@@ -220,49 +272,37 @@ def build_database(db_path: Path) -> None:
     """
     db_path = Path(db_path)
     tmp_path = db_path.with_suffix(".duckdb.tmp")
-    staging_parquet = db_path.with_suffix(".staging.parquet")
     if tmp_path.exists():
         tmp_path.unlink()
 
+    attributions_path = os.getenv("DATA_FILE_PARQUET_PATH", "")
+    ao_path = os.getenv("DATA_AO_PARQUET_PATH", "")
     logger.info(
-        f"Construction de la base DuckDB à partir de {os.getenv('DATA_FILE_PARQUET_PATH', '')}..."
+        "Construction de la base DuckDB à partir de "
+        f"{attributions_path} et {ao_path}..."
     )
-    frame = _load_source_frame()
+    attributions = _load_attributions_frame(attributions_path)
+    appels_doffres = _load_ao_frame(ao_path)
 
-    # Write transformed frame as parquet so DuckDB can read it natively
-    # (avoids pyarrow dependency for the Polars→DuckDB handoff)
-    frame.write_parquet(str(staging_parquet))
-    try:
-        with duckdb.connect(str(tmp_path)) as w:
-            normalized_columns = ", ".join(
-                f"{normalize_text_sql(col)} AS {name}"
-                for col, name in NORMALIZED_COLUMNS.items()
-            )
-            w.execute(
-                f"CREATE TABLE decp AS SELECT *, {normalized_columns} "
-                f"FROM read_parquet('{staging_parquet}')"
-            )
-            w.execute(
-                "CREATE TABLE acheteurs_marches AS "
-                "SELECT DISTINCT uid, objet, acheteur_id FROM decp "
-                "ORDER BY acheteur_id"
-            )
-            w.execute(
-                "CREATE TABLE titulaires_marches AS "
-                "SELECT DISTINCT uid, objet, titulaire_id FROM decp "
-                "ORDER BY titulaire_id"
-            )
-            w.execute(SQL_ACHETEURS_DEPARTEMENT)
-            w.execute(SQL_TITULAIRES_DEPARTEMENT)
-            # Écrite en dernier : une base interrompue en cours de construction
-            # n'aura pas cette table et sera donc reconstruite au démarrage
-            # suivant plutôt que d'être prise pour valide.
-            w.execute(
-                f"CREATE TABLE schema_version AS SELECT {SCHEMA_VERSION} AS version"
-            )
-    finally:
-        if staging_parquet.exists():
-            staging_parquet.unlink()
+    with duckdb.connect(str(tmp_path)) as w:
+        _create_table(w, "attributions", attributions, db_path)
+        _create_table(w, "appels_doffres", appels_doffres, db_path)
+        w.execute(
+            "CREATE TABLE acheteurs_marches AS "
+            "SELECT DISTINCT uid, objet, acheteur_id FROM attributions "
+            "ORDER BY acheteur_id"
+        )
+        w.execute(
+            "CREATE TABLE titulaires_marches AS "
+            "SELECT DISTINCT uid, objet, titulaire_id FROM attributions "
+            "ORDER BY titulaire_id"
+        )
+        w.execute(SQL_ACHETEURS_DEPARTEMENT)
+        w.execute(SQL_TITULAIRES_DEPARTEMENT)
+        # Écrite en dernier : une base interrompue en cours de construction
+        # n'aura pas cette table et sera donc reconstruite au démarrage
+        # suivant plutôt que d'être prise pour valide.
+        w.execute(f"CREATE TABLE schema_version AS SELECT {SCHEMA_VERSION} AS version")
 
     os.replace(tmp_path, db_path)
     logger.info(f"Base DuckDB construite : {db_path}")
@@ -270,14 +310,17 @@ def build_database(db_path: Path) -> None:
 
 def _ensure_database() -> Path:
     db_path = Path(os.getenv("DUCKDB_PATH", "./decp.duckdb"))
-    parquet_path = os.getenv("DATA_FILE_PARQUET_PATH", "")
+    parquet_paths = [
+        os.getenv("DATA_FILE_PARQUET_PATH", ""),
+        os.getenv("DATA_AO_PARQUET_PATH", ""),
+    ]
     lock_path = db_path.with_suffix(".duckdb.lock")
     db_exists = db_path.exists()
 
     with open(lock_path, "w") as lock_fd:
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
         try:
-            if should_rebuild(db_path, parquet_path):
+            if should_rebuild(db_path, parquet_paths):
                 build_database(db_path)
             else:
                 logger.debug("Base de données déjà disponible et à jour.")
@@ -296,7 +339,7 @@ def _ensure_database() -> Path:
 DB_PATH = _ensure_database()
 conn: duckdb.DuckDBPyConnection = duckdb.connect(str(DB_PATH), read_only=True)
 configure_connection(conn)
-schema: pl.Schema = _load_schema(conn)
+schema: pl.Schema = load_schema(conn, "attributions")
 
 
 def get_cursor() -> duckdb.DuckDBPyConnection:
@@ -312,7 +355,7 @@ def query_marches(
     limit: int | None = None,
     offset: int | None = None,
 ) -> pl.DataFrame:
-    """Run a parameterized SELECT against the decp table and return Polars.
+    """Run a parameterized SELECT against the attributions table and return Polars.
 
     `where_sql` and `order_by` are trusted SQL fragments (callers are internal
     code, never user input). `params` values are passed through DuckDB's
@@ -321,7 +364,7 @@ def query_marches(
     cols = (
         ", ".join(columns) if columns else ", ".join(f'"{c}"' for c in schema.names())
     )
-    sql = f"SELECT {cols} FROM decp WHERE {where_sql}"
+    sql = f"SELECT {cols} FROM attributions WHERE {where_sql}"
     if order_by:
         sql += f" ORDER BY {order_by}"
     if limit is not None:
@@ -336,7 +379,7 @@ def query_marches(
 
 def count_marches(where_sql: str = "TRUE", params: tuple | list = ()) -> int:
     """Retourne le nombre de lignes correspondant à where_sql."""
-    sql = f"SELECT COUNT(*) FROM decp WHERE {where_sql}"
+    sql = f"SELECT COUNT(*) FROM attributions WHERE {where_sql}"
     logger.debug("count_marches: " + sql.replace("?", "{}").format(*params))
     result = get_cursor().execute(sql, list(params)).fetchone()
     return int(result[0]) if result else 0
@@ -344,7 +387,7 @@ def count_marches(where_sql: str = "TRUE", params: tuple | list = ()) -> int:
 
 def count_unique_marches(where_sql: str = "TRUE", params: tuple | list = ()) -> int:
     """Retourne le nombre de uid distincts correspondant à where_sql."""
-    sql = f"SELECT COUNT(DISTINCT uid) FROM decp WHERE {where_sql}"
+    sql = f"SELECT COUNT(DISTINCT uid) FROM attributions WHERE {where_sql}"
     logger.debug("count_unique_marches: " + sql.replace("?", "{}").format(*params))
     result = get_cursor().execute(sql, list(params)).fetchone()
     return int(result[0]) if result else 0
@@ -360,7 +403,7 @@ def aggregate_marches(
     limit: int | None = None,
     offset: int | None = None,
 ) -> pl.DataFrame:
-    """SELECT agrégé paramétré contre la table decp.
+    """SELECT agrégé paramétré contre la table attributions.
 
     `select_sql`, `group_by`, `having` et `order_by` sont des fragments SQL
     construits depuis des noms de colonnes validés (jamais de valeur
@@ -369,7 +412,7 @@ def aggregate_marches(
     colonnes validés ; ses valeurs sont liées via `params`, à la suite de
     celles du `WHERE`.
     """
-    sql = f"SELECT {select_sql} FROM decp WHERE {where_sql}"
+    sql = f"SELECT {select_sql} FROM attributions WHERE {where_sql}"
     if group_by:
         sql += f" GROUP BY {group_by}"
     if having:
@@ -399,7 +442,7 @@ def count_aggregate(
     grille a besoin du nombre total de groupes pour dimensionner sa
     pagination, sans rapatrier les groupes eux-mêmes.
     """
-    inner = f"SELECT {select_sql} FROM decp WHERE {where_sql}"
+    inner = f"SELECT {select_sql} FROM attributions WHERE {where_sql}"
     if group_by:
         inner += f" GROUP BY {group_by}"
     if having:

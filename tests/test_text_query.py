@@ -107,7 +107,9 @@ def _filtre(
     where, params = en_sql(analyser(saisie, operateurs), colonne, col_is_date)
     if negation:
         where = f"NOT ({where})"
-    rows = con.execute(f"SELECT objet FROM decp WHERE {where}", params).fetchall()
+    rows = con.execute(
+        f"SELECT objet FROM attributions WHERE {where}", params
+    ).fetchall()
     return sorted((r[0] for r in rows), key=lambda v: (v is None, v or ""))
 
 
