@@ -13,9 +13,7 @@ from src.utils.frontend import EXCEL_MAX_ROWS
 
 _UN_FILTRE = {"objet": {"filterType": "text", "type": "contains", "filter": "voirie"}}
 
-_MESSAGE_DATA_GOUV = (
-    "Le jeu de données complet est téléchargé depuis data.gouv.fr au format CSV."
-)
+_MESSAGE_DATA_GOUV = "Fichier compressé (.gz) : sous Windows, l'ouvrir avec 7-Zip"
 
 
 pytestmark = pytest.mark.usefixtures("sans_abonnement")
@@ -116,7 +114,7 @@ def test_download_data_filtre_vide_ne_genere_rien(monkeypatch):
 
     from dash import no_update
 
-    resultat = tableau.download_data(1, None, None)
+    resultat = tableau.download_data(1, None, None, None, None, True)
 
     assert resultat is no_update
     assert appels == []
@@ -139,7 +137,7 @@ def test_download_data_filtre_present_comportement_inchange(monkeypatch):
     )
     monkeypatch.setattr(tableau, "write_csv", lambda *a, **kw: appels.append("csv"))
 
-    resultat = tableau.download_data(1, _UN_FILTRE, None)
+    resultat = tableau.download_data(1, _UN_FILTRE, None, None, None, True)
 
     assert appels == ["xlsx"]
     assert resultat["filename"].endswith(".xlsx")

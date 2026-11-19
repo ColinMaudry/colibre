@@ -35,7 +35,7 @@ def _export_tableau(monkeypatch, hauteur, captured):
     )
     monkeypatch.setattr(tableau, "write_styled_excel", fake_xlsx)
     monkeypatch.setattr(tableau, "write_csv", fake_csv)
-    tableau.download_data(1, _UN_FILTRE, None)
+    tableau.download_data(1, _UN_FILTRE, None, None, None, True)
     return ("Tableau", "telechargement")
 
 
@@ -123,7 +123,7 @@ def test_csv_datagouv_emet_le_total_sans_generer_de_fichier(monkeypatch, eveneme
 
     monkeypatch.setattr(grid_module, "export_dataframe", interdit)
 
-    resultat = tableau.download_data(1, None, None, 3_190_000)
+    resultat = tableau.download_data(1, None, None, 3_190_000, None, True)
 
     assert resultat is no_update
     assert _tuples(evenements) == [

@@ -202,7 +202,7 @@ def _rows_with_links(dff: pl.DataFrame) -> list[dict]:
     dff = dff.with_columns([pl.col(c).fill_null("") for c in texte])
     id_columns = [c for c in dff.columns if c.endswith("_id")]
     bruts = dff.select(id_columns)
-    dff = add_links(dff)
+    dff = add_links(ATTRIBUTIONS, dff)
     if id_columns:
         dff = dff.with_columns([bruts.get_column(c).alias(c) for c in id_columns])
     return dff.to_dicts()

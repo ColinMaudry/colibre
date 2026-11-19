@@ -21,9 +21,11 @@ from dash import (
 from flask_login import current_user
 
 from src.datasets import (
+    APPELS_DOFFRES,
     ATTRIBUTIONS,
     JEUX,
     JeuDeDonnees,
+    colonnes_grille,
     compteur,
     jeu_depuis_cle,
     jeu_depuis_persistence,
@@ -47,7 +49,7 @@ from src.saved_views import ui as saved_views_ui
 from src.theme import current_theme
 from src.utils import get_data_update_timestamp, logger
 from src.utils.cache import cache
-from src.utils.filter_pills import register_filter_pills_callbacks
+from src.utils.filter_pills import JeuDepuis, register_filter_pills_callbacks
 from src.utils.frontend import EXCEL_MAX_ROWS, get_button_properties
 from src.utils.grid import apply_persisted_layout, fetch_grid_page, grid_column_defs
 from src.utils.query_ast import (
@@ -199,7 +201,109 @@ def _help_button_legend():
     )
 
 
+def dataset_jsonld(jeu: JeuDeDonnees) -> str:
+    """Description schema.org du jeu affiché, pour les moteurs de recherche."""
+    if jeu is APPELS_DOFFRES:
+        identite = {
+            "name": "Appels d'offres des marchés publics français (BOAMP, JOUE)",
+            "description": "Avis d'appels d'offres publiés au BOAMP et au JOUE pour les marchés publics français.",
+            "keywords": [
+                "appels d'offres",
+                "marchés publics",
+                "commande publique",
+                "boamp",
+                "joue",
+                "public procurement",
+                "call for tenders",
+            ],
+            "distribution": [
+                {
+                    "@type": "DataDownload",
+                    "encodingFormat": "CSV",
+                    "contentUrl": jeu.url_csv_complet,
+                },
+                {
+                    "@type": "DataDownload",
+                    "encodingFormat": "Parquet",
+                    "contentUrl": "https://www.data.gouv.fr/api/1/datasets/r/8de01622-676d-47b1-a4d5-88fb3ccea161",
+                },
+            ],
+        }
+    else:
+        identite = {
+            "name": "Données essentielles des marchés publics français (DECP)",
+            "description": "Données de marchés publics exhaustives décrivant les marchés publics attribués en France depuis 2018.",
+            "sameAs": "https://www.data.gouv.fr/datasets/608c055b35eb4e6ee20eb325",
+            "keywords": [
+                "marchés publics",
+                "commande publique",
+                "decp",
+                "public procurement",
+            ],
+            "distribution": [
+                {
+                    "@type": "DataDownload",
+                    "encodingFormat": "CSV",
+                    "contentUrl": jeu.url_csv_complet,
+                },
+                {
+                    "@type": "DataDownload",
+                    "encodingFormat": "Parquet",
+                    "contentUrl": "https://www.data.gouv.fr/api/1/datasets/r/11cea8e8-df3e-4ed1-932b-781e2635e432",
+                },
+            ],
+            **(
+                {"temporalCoverage": f"2018-01-01/{update_date_iso[:10]}"}
+                if update_date_iso
+                else {}
+            ),
+        }
+    return json.dumps(
+        {
+            "@context": "https://schema.org/",
+            "@type": "Dataset",
+            **identite,
+            "url": "https://colibre.fr",
+            "license": "https://www.etalab.gouv.fr/licence-ouverte-open-licence",
+            "isAccessibleForFree": True,
+            "creator": {
+                "@type": "Organization",
+                "url": "https://colmo.tech",
+                "name": "Colmo",
+                "sameAs": "https://annuaire-entreprises.data.gouv.fr/entreprise/colmo-989393350",
+                "contactPoint": {
+                    "@type": "ContactPoint",
+                    "contactType": "Support et contact commercial",
+                    "email": "colin@colmo.tech",
+                },
+            },
+            "includedInDataCatalog": {
+                "@type": "DataCatalog",
+                "name": "data.gouv.fr",
+            },
+            "spatialCoverage": {
+                "@type": "Place",
+                "address": {"countryCode": "FR"},
+            },
+        },
+        indent=2,
+    )
+
+
+def texte_introduction(jeu: JeuDeDonnees) -> str:
+    """Paragraphe d'introduction du tableau pour le jeu affiché."""
+    contenu, liste = (
+        ("tous les appels d'offres publiés en France", "d'appels d'offres")
+        if jeu is APPELS_DOFFRES
+        else ("tous les marchés attribués en France", "de marchés")
+    )
+    return f"Ce tableau contient {contenu}. Il vous permet d'appliquer un filtre sur une ou plusieurs colonnes, et ainsi produire la liste {liste} dont vous avez besoin. Par défaut seules quelques colonnes sont affichées, mais vous pouvez en afficher jusqu'à {len(colonnes_grille(jeu))} en cliquant sur le bouton **Colonnes**. Cet outil est assez puissant, lisez le mode d'emploi pour en tirer pleinement partie."
+
+
 def _layout(a_un_abonnement: bool, jeu: JeuDeDonnees) -> list:
+    mode_observatoire_desactive, mode_observatoire_title = _etat_mode_observatoire(
+        a_un_abonnement, jeu
+    )
     return [
         dcc.Location(id="tableau_url", refresh=False),
         dcc.Store(id="tableau-hidden-columns", storage_type="local"),
@@ -225,66 +329,11 @@ def _layout(a_un_abonnement: bool, jeu: JeuDeDonnees) -> list:
         html.Script(
             type="application/ld+json",
             id="dataset_jsonld",
-            children=[
-                json.dumps(
-                    {
-                        "@context": "https://schema.org/",
-                        "@type": "Dataset",
-                        "name": "Données essentielles des marchés publics français (DECP)",
-                        "description": "Données de marchés publics exhaustives décrivant les marchés publics attribués en France depuis 2018.",
-                        "url": "https://colibre.fr",
-                        "sameAs": "https://www.data.gouv.fr/datasets/608c055b35eb4e6ee20eb325",
-                        "keywords": [
-                            "marchés publics",
-                            "commande publique",
-                            "decp",
-                            "public procurement",
-                        ],
-                        "license": "https://www.etalab.gouv.fr/licence-ouverte-open-licence",
-                        "isAccessibleForFree": True,
-                        "creator": {
-                            "@type": "Organization",
-                            "url": "https://colmo.tech",
-                            "name": "Colmo",
-                            "sameAs": "https://annuaire-entreprises.data.gouv.fr/entreprise/colmo-989393350",
-                            "contactPoint": {
-                                "@type": "ContactPoint",
-                                "contactType": "Support et contact commercial",
-                                "email": "colin@colmo.tech",
-                            },
-                        },
-                        "includedInDataCatalog": {
-                            "@type": "DataCatalog",
-                            "name": "data.gouv.fr",
-                        },
-                        "distribution": [
-                            {
-                                "@type": "DataDownload",
-                                "encodingFormat": "CSV",
-                                "contentUrl": "https://www.data.gouv.fr/api/1/datasets/r/22847056-61df-452d-837d-8b8ceadbfc52",
-                            },
-                            {
-                                "@type": "DataDownload",
-                                "encodingFormat": "Parquet",
-                                "contentUrl": "https://www.data.gouv.fr/api/1/datasets/r/11cea8e8-df3e-4ed1-932b-781e2635e432",
-                            },
-                        ],
-                        **(
-                            {"temporalCoverage": f"2018-01-01/{update_date_iso[:10]}"}
-                            if update_date_iso
-                            else {}
-                        ),
-                        "spatialCoverage": {
-                            "@type": "Place",
-                            "address": {"countryCode": "FR"},
-                        },
-                    },
-                    indent=2,
-                )
-            ],
+            children=[dataset_jsonld(jeu)],
         ),
         dcc.Markdown(
-            f"Ce tableau contient tous les marchés attribués en France. Il vous permet d'appliquer un filtre sur une ou plusieurs colonnes, et ainsi produire la liste de marchés dont vous avez besoin. Par défaut seules quelques colonnes sont affichées, mais vous pouvez en afficher jusqu'à {len(ATTRIBUTIONS.schema.names())} en cliquant sur le bouton **Colonnes**. Cet outil est assez puissant, lisez le mode d'emploi pour en tirer pleinement partie.",
+            texte_introduction(jeu),
+            id="tableau-introduction",
             style={"maxWidth": "1000px"},
         ),
         html.Div(
@@ -524,11 +573,7 @@ def _layout(a_un_abonnement: bool, jeu: JeuDeDonnees) -> list:
                                 html.Span(
                                     id="tableau-mode-observatoire-wrapper",
                                     className="mode-observatoire-toggle",
-                                    title=(
-                                        ""
-                                        if a_un_abonnement
-                                        else "Fonctionnalité accessible en vous abonnant"
-                                    ),
+                                    title=mode_observatoire_title,
                                     children=[
                                         html.Span(
                                             "☰",
@@ -539,7 +584,7 @@ def _layout(a_un_abonnement: bool, jeu: JeuDeDonnees) -> list:
                                         dbc.Switch(
                                             id="tableau-mode-observatoire",
                                             value=False,
-                                            disabled=not a_un_abonnement,
+                                            disabled=mode_observatoire_desactive,
                                             className="mb-0",
                                         ),
                                         html.Span(
@@ -722,7 +767,8 @@ def get_rows_tableau(request, vue_resolution, persistence):
 def update_meta(total, total_unique, filter_model, donnees):
     total = total or 0
     total_unique = total_unique or 0
-    nb_rows = compteur(jeu_depuis_cle(donnees), total_unique, total)
+    jeu = jeu_depuis_cle(donnees)
+    nb_rows = compteur(jeu, total_unique, total)
     if not filter_model:
         # Aucun filtre (les colonnes masquées n'entrent pas en compte) :
         # renvoyer directement vers le CSV complet publié sur data.gouv.fr
@@ -734,8 +780,8 @@ def update_meta(total, total_unique, filter_model, donnees):
             nb_rows,
             False,
             "Télécharger toutes les données",
-            "Le jeu de données complet est téléchargé depuis data.gouv.fr au format CSV.",
-            ATTRIBUTIONS.url_csv_complet,
+            "Fichier compressé (.gz) : sous Windows, l'ouvrir avec 7-Zip",
+            jeu.url_csv_complet,
         )
     download_disabled, download_text, download_title, _download_format = (
         get_button_properties(total)
@@ -743,8 +789,21 @@ def update_meta(total, total_unique, filter_model, donnees):
     return nb_rows, download_disabled, download_text, download_title, None
 
 
+@callback(
+    Output("tableau-introduction", "children"),
+    Output("dataset_jsonld", "children"),
+    Input("tableau_grid", "persistence"),
+    prevent_initial_call=True,
+)
+def update_introduction(persistence):
+    """Texte d'introduction et JSON-LD suivent le jeu affiché après bascule
+    (le layout les rend déjà pour le jeu de départ)."""
+    jeu = jeu_depuis_persistence(persistence)
+    return texte_introduction(jeu), [dataset_jsonld(jeu)]
+
+
 register_filter_pills_callbacks(
-    ATTRIBUTIONS,
+    JeuDepuis(State("tableau_grid", "persistence"), jeu_depuis_persistence),
     "tableau",
     "tableau_grid",
     clear_active_view=True,
@@ -759,10 +818,12 @@ register_filter_pills_callbacks(
     State("tableau_grid", "columnState"),
     State("tableau-total", "data"),
     State("vue-resolution", "data"),
+    # Le jeu de la grille fait foi, comme pour get_rows_tableau.
+    State("tableau_grid", "persistence"),
     prevent_initial_call=True,
 )
 def download_data(
-    n_clicks, filter_model, column_state, total=None, vue_resolution=None
+    n_clicks, filter_model, column_state, total, vue_resolution, persistence
 ):
     if not filter_model:
         # Sans filtre, le bouton pointe déjà (via href) vers le CSV complet
@@ -773,6 +834,8 @@ def download_data(
 
     from src.utils.grid import export_dataframe
 
+    jeu = jeu_depuis_persistence(persistence)
+
     sort_model = [
         {"colId": c["colId"], "sort": c["sort"]}
         for c in (column_state or [])
@@ -780,7 +843,7 @@ def download_data(
     ]
     hidden_columns = [c["colId"] for c in (column_state or []) if c.get("hide")]
     df = export_dataframe(
-        ATTRIBUTIONS,
+        jeu,
         filter_model,
         sort_model,
         hidden_columns,
@@ -801,7 +864,7 @@ def download_data(
     emettre("Tableau", "telechargement", extension, df.height)
     date = datetime.now().strftime("%Y-%m-%d_%H:%M:%S")
     return dcc.send_bytes(
-        to_bytes, filename=f"{ATTRIBUTIONS.prefixe_fichier}_{date}.{extension}"
+        to_bytes, filename=f"{jeu.prefixe_fichier}_{date}.{extension}"
     )
 
 
@@ -1191,9 +1254,10 @@ def toggle_save_view_modal(_open):
     State("save-view-name", "value"),
     State("tableau_grid", "filterModel"),
     State("tableau_grid", "columnState"),
+    State("tableau_grid", "persistence"),
     prevent_initial_call=True,
 )
-def save_view(_n, name, filter_model, column_state):
+def save_view(_n, name, filter_model, column_state, persistence):
     has_sub = current_user_has_subscription()
     clean_name, error = saved_views_ui.prepare_view_to_save(has_sub, name)
     if error:
@@ -1206,11 +1270,10 @@ def save_view(_n, name, filter_model, column_state):
     # On stocke l'AST canonique (indépendant de l'UI), pas le filterModel brut
     # d'AG Grid : cf. spec de conception, "l'AST (JSON) + columnState,
     # indépendant de l'UI".
-    ast = filtermodel_to_ast(filter_model, ATTRIBUTIONS.schema)
+    jeu = jeu_depuis_persistence(persistence)
+    ast = filtermodel_to_ast(filter_model, jeu.schema)
     query = json.dumps({"ast": ast_to_dict(ast), "columnState": column_state or []})
-    token = saved_views_db.upsert(
-        current_user.id, ATTRIBUTIONS.table_vues, clean_name, query
-    )
+    token = saved_views_db.upsert(current_user.id, jeu.table_vues, clean_name, query)
     active = {"token": token, "url": saved_views_ui.build_view_url(clean_name, token)}
     return (
         False,
@@ -1224,11 +1287,15 @@ def save_view(_n, name, filter_model, column_state):
     Output("saved-views-menu", "children"),
     Input("tableau_url", "pathname"),
     Input("saved-views-refresh", "data"),
+    # Le menu ne montre que les vues du jeu affiché : recalculé à la bascule.
+    Input("tableau_grid", "persistence"),
 )
-def populate_saved_views_menu(_pathname, _refresh):
+def populate_saved_views_menu(_pathname, _refresh, persistence):
     if not current_user_has_subscription():
         return []
-    views = saved_views_db.list_views(current_user.id, ATTRIBUTIONS.table_vues)
+    views = saved_views_db.list_views(
+        current_user.id, jeu_depuis_persistence(persistence).table_vues
+    )
     items = saved_views_ui.saved_views_items(views)
     header = dbc.DropdownMenuItem(
         "Gérer mes vues", href="/compte/vues", className="text-primary"
@@ -1302,11 +1369,14 @@ def apply_saved_view(n_clicks, ids, hidden_store, persistence):
 @callback(
     Output("overwrite-view-select", "options"),
     Input("save-view-modal", "is_open"),
+    State("tableau_grid", "persistence"),
 )
-def populate_overwrite_select(is_open):
+def populate_overwrite_select(is_open, persistence):
     if not is_open or not current_user_has_subscription():
         return []
-    views = saved_views_db.list_views(current_user.id, ATTRIBUTIONS.table_vues)
+    views = saved_views_db.list_views(
+        current_user.id, jeu_depuis_persistence(persistence).table_vues
+    )
     return [{"label": v["name"], "value": v["name"]} for v in views]
 
 
@@ -1367,13 +1437,14 @@ def _cards_pour_filtre(filter_model_json: str, theme: str, operateurs: bool):
     Input("tableau-mode-observatoire", "value"),
     Input("tableau_grid", "filterModel"),
     Input("tableau-card-order", "data"),
+    State("tableau_grid", "persistence"),
     prevent_initial_call=True,
 )
-def update_mode_observatoire_cards(mode_actif, filter_model, card_order):
-    if not mode_actif:
+def update_mode_observatoire_cards(mode_actif, filter_model, card_order, persistence):
+    if not mode_actif or jeu_depuis_persistence(persistence) is APPELS_DOFFRES:
         # On masque sans vider : les cards déjà calculées restent montées, donc
         # le retour au mode observatoire est instantané tant que le filtre n'a
-        # pas bougé.
+        # pas bougé. Appels d'offres : mode indisponible, rien n'est calculé.
         return no_update, f"{MODE_OBSERVATOIRE_CLASSES} d-none"
 
     operateurs = current_user_has_subscription()
@@ -1460,28 +1531,52 @@ def persist_tableau_card_order(card_order):
     return card_order
 
 
+INDISPONIBLE_AO = "Pas encore disponible pour les appels d'offres"
+
+
+def _etat_mode_observatoire(a_un_abonnement: bool, jeu: JeuDeDonnees):
+    """(désactivé, infobulle) de l'interrupteur : réservé aux abonnés, et pas
+    encore disponible pour les appels d'offres."""
+    if jeu is APPELS_DOFFRES:
+        return True, INDISPONIBLE_AO
+    if not a_un_abonnement:
+        return True, "Fonctionnalité accessible en vous abonnant"
+    return False, ""
+
+
+# Au chargement, le layout pose déjà l'état de l'interrupteur (abonnement et
+# jeu) et la restauration côté client ci-dessous applique la préférence
+# locale sans aller-retour serveur. Ce callback ne sert qu'aux changements
+# ultérieurs : bascule de jeu, navigation.
 @callback(
     Output("tableau-mode-observatoire", "disabled"),
     Output("tableau-mode-observatoire-wrapper", "title"),
+    Output("tableau-mode-observatoire", "value", allow_duplicate=True),
     Input("tableau_url", "pathname"),
+    Input("tableau_grid", "persistence"),
+    State("tableau-mode-observatoire-persiste", "data"),
+    prevent_initial_call=True,
 )
-def toggle_mode_observatoire_control(_pathname):
+def toggle_mode_observatoire_control(_pathname, persistence, mode_persiste):
     """L'interrupteur reste visible pour tout le monde, mais n'est actionnable
-    que par les abonnés (le gating serveur reste dans
+    que par les abonnés, sur les attributions (le gating serveur reste dans
     update_mode_observatoire_cards). Le title est porté par le <span>
-    englobant, cf. layout."""
-    a_un_abonnement = current_user_has_subscription()
-    return (
-        not a_un_abonnement,
-        "" if a_un_abonnement else "Fonctionnalité accessible en vous abonnant",
+    englobant, cf. layout.
+
+    Interrupteur désactivé : mode forcé à « lignes ». Sinon la préférence
+    locale s'applique de nouveau (retour sur les attributions) ; le store
+    n'est jamais écrasé par ce forçage (cf. la persistance)."""
+    desactive, title = _etat_mode_observatoire(
+        current_user_has_subscription(), jeu_depuis_persistence(persistence)
     )
+    return desactive, title, (not desactive and mode_persiste is True)
 
 
-# Persistance du mode d'affichage, côté client pour éviter tout flash :
+# Restauration du mode au chargement, côté client pour éviter tout flash :
 # le dcc.Store(storage_type="local") est hydraté depuis localStorage avant
 # les callbacks initiaux, la restauration se fait donc dans le même cycle JS.
-# Un non-abonné (interrupteur désactivé dès le layout) ne restaure jamais le
-# mode observatoire, même s'il l'avait mémorisé avant.
+# Interrupteur désactivé dès le layout (non-abonné, appels d'offres) : pas de
+# restauration du mode observatoire, même mémorisé avant.
 clientside_callback(
     """
     function(pathname, stored, desactive) {
@@ -1498,13 +1593,17 @@ clientside_callback(
 )
 
 
-# Seule une bascule manuelle est suivie : la restauration au chargement
-# renvoie la valeur déjà stockée, et un interrupteur désactivé (non-abonné)
-# n'est jamais actionné par l'utilisateur.
+# Seule une bascule manuelle est suivie et enregistrée : un interrupteur
+# désactivé (non-abonné, appels d'offres) n'est jamais actionné par
+# l'utilisateur, et son forçage à « lignes » ne doit pas écraser la préférence
+# locale. La restauration renvoie la valeur déjà stockée.
 clientside_callback(
     """
     function(value, stocke, desactive) {
-        if (!desactive && value !== (stocke === true) && window.colibreSuivi) {
+        if (desactive) {
+            return window.dash_clientside.no_update;
+        }
+        if (value !== (stocke === true) && window.colibreSuivi) {
             window.colibreSuivi.evenement(
                 "Tableau", "mode", value ? "observatoire" : "lignes"
             );

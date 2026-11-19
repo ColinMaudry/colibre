@@ -1,5 +1,6 @@
 import polars as pl
 
+from src.datasets import ATTRIBUTIONS
 from src.utils.table import add_links
 from src.utils.text_normalization import COLONNE_RECHERCHE, normalize_text
 
@@ -86,7 +87,7 @@ def search_org(dff: pl.DataFrame, query: str, org_type: str) -> pl.DataFrame:
     )
 
     # Format result
-    dff = add_links(dff)
+    dff = add_links(ATTRIBUTIONS, dff)
     dff = dff.with_columns(
         pl.concat_str(
             pl.col(f"{org_type}_departement_nom"),

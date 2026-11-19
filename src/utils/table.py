@@ -24,7 +24,7 @@ _TOOLTIP_SHADOW_COLUMNS = [
 ]
 
 
-def add_links(dff: pl.DataFrame):
+def add_links(jeu: JeuDeDonnees, dff: pl.DataFrame):
     # Copie du texte brut avant réécriture en HTML ci-dessous, pour que la
     # grille AG Grid (cf. grid_column_defs dans src.utils.grid) puisse
     # afficher une infobulle lisible sur ces colonnes plutôt que le balisage
@@ -92,6 +92,8 @@ def add_links(dff: pl.DataFrame):
                         detail_link
                         + ' <a href="/tableau?acheteur_id='
                         + pl.col("acheteur_id")
+                        # Le raccourci rouvre le tableau sur le jeu de la ligne.
+                        + (f"&donnees={jeu.cle}" if jeu is APPELS_DOFFRES else "")
                         + '" title="Voir dans le tableau">'
                         + '<img src="/assets/icone-tableau.svg" '
                         + 'alt="Voir dans le tableau" '
@@ -304,7 +306,7 @@ def postprocess_page(jeu: JeuDeDonnees, dff: pl.DataFrame) -> pl.DataFrame:
     if "uid" in dff.columns:
         dff = dff.with_columns(_loupe(jeu).alias("marche"))
         dff = dff.select(["marche"] + [c for c in dff.columns if c != "marche"])
-    dff = add_links(dff)
+    dff = add_links(jeu, dff)
     if "sourceFile" in dff.columns:
         dff = add_resource_link(dff)
     if dff.height > 0:

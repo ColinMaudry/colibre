@@ -59,7 +59,7 @@ def test_download_data_uses_excel_under_threshold(monkeypatch):
     monkeypatch.setattr(tableau, "write_styled_excel", fake_xlsx)
     monkeypatch.setattr(tableau, "write_csv", fake_csv)
 
-    result = tableau.download_data(1, _UN_FILTRE, None)
+    result = tableau.download_data(1, _UN_FILTRE, None, None, None, True)
 
     assert captured["used"] == "xlsx"
     assert result["filename"].endswith(".xlsx")
@@ -80,7 +80,7 @@ def test_download_data_uses_csv_above_threshold(monkeypatch):
     monkeypatch.setattr(tableau, "write_styled_excel", fake_xlsx)
     monkeypatch.setattr(tableau, "write_csv", fake_csv)
 
-    result = tableau.download_data(1, _UN_FILTRE, None)
+    result = tableau.download_data(1, _UN_FILTRE, None, None, None, True)
 
     assert captured["used"] == "csv"
     assert result["filename"].endswith(".csv")

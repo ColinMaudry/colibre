@@ -4,6 +4,7 @@ Une pastille par colonne filtrée, dans la ligne `.table-meta` de la page
 Tableau et des fiches acheteur/titulaire : « **Libellé** opérateur valeur × ».
 """
 
+from collections.abc import Callable
 from typing import NamedTuple
 
 from dash import (
@@ -21,7 +22,12 @@ from dash import (
 from dash.exceptions import PreventUpdate
 
 from src.datasets import JeuDeDonnees
-from src.utils.table import format_number, get_default_hidden_columns
+from src.utils.table import (
+    format_number,
+    get_default_hidden_columns,
+    hidden_columns_du_jeu,
+    store_avec_hidden_columns,
+)
 from src.utils.text_query import analyser, en_texte, libelle_corrections
 
 _OPERATEURS = {
@@ -207,8 +213,17 @@ def _premier(valeur):
     return valeur
 
 
+class JeuDepuis(NamedTuple):
+    """Jeu lu à chaque callback dans `state` (ex. `persistence` de la grille),
+    converti par `resoudre`. Grilles des fiches (motif ALL) : la valeur de la
+    première grille est passée à `resoudre`."""
+
+    state: State
+    resoudre: Callable[[object], JeuDeDonnees]
+
+
 def register_filter_pills_callbacks(
-    jeu: JeuDeDonnees,
+    jeu: "JeuDeDonnees | JeuDepuis",
     context: str,
     grid_id: "str | dict",
     clear_active_view: bool = False,
@@ -216,27 +231,41 @@ def register_filter_pills_callbacks(
 ) -> None:
     """Callbacks des pastilles pour une page (`tableau`, `acheteur`, `titulaire`).
 
+    `jeu` : jeu fixe de la page, ou `JeuDepuis` quand la page bascule d'un jeu
+    à l'autre. Dans ce dernier cas, le store `{context}-hidden-columns` est
+    indexé par jeu (`{cle_jeu: [colonnes]}`, cf. hidden_columns_du_jeu) ;
+    avec un jeu fixe, c'est la liste des colonnes masquées.
     `grid_id` : id fixe de la grille, ou motif ALL pour les grilles des fiches.
     `vue_resolution_id` : store de la vue ouverte par ?vue= (Tableau) ; un
     filtre identique à celui de la vue garde ses opérateurs booléens sans
     abonnement (#97).
     """
-    etats = [State(vue_resolution_id, "data")] if vue_resolution_id else []
+    dynamique = isinstance(jeu, JeuDepuis)
+    etats_jeu = [jeu.state] if dynamique else []
+
+    def _jeu(valeurs: tuple) -> JeuDeDonnees:
+        return jeu.resoudre(_premier(valeurs[0])) if dynamique else jeu
+
+    etats_vue = [State(vue_resolution_id, "data")] if vue_resolution_id else []
 
     @callback(
         Output(f"{context}-filter-pills", "children"),
         Input(grid_id, "filterModel"),
-        *etats,
+        *etats_vue,
+        *etats_jeu,
     )
-    def _render(filter_model, vue_resolution=None):
+    def _render(filter_model, *etats):
         from src.pages._compte_shell import current_user_has_subscription
         from src.saved_views.resolve import vue_autorise_operateurs
 
+        vue_resolution = etats[0] if etats_vue else None
         filter_model = _premier(filter_model)
         operateurs = current_user_has_subscription() or vue_autorise_operateurs(
             vue_resolution, filter_model
         )
-        return filter_pills(jeu, filter_model, context, operateurs)
+        return filter_pills(
+            _jeu(etats[len(etats_vue) :]), filter_model, context, operateurs
+        )
 
     sorties = [Output(grid_id, "filterModel", allow_duplicate=True)]
     if clear_active_view:
@@ -273,14 +302,23 @@ def register_filter_pills_callbacks(
         Output(f"{context}-hidden-columns", "data", allow_duplicate=True),
         pastille,
         State(f"{context}-hidden-columns", "data"),
+        *etats_jeu,
         prevent_initial_call=True,
     )
-    def _devoiler(_n_clicks, colonnes_masquees):
+    def _devoiler(_n_clicks, store, *etats):
         col = col_cliquee(ctx.triggered_id, ctx.triggered[0]["value"])
         if col is None:
             return no_update
-        nouvelles = colonnes_masquees_sans(jeu, col, colonnes_masquees, context)
-        return nouvelles if nouvelles is not None else no_update
+        jeu_affiche = _jeu(etats)
+        colonnes_masquees = (
+            hidden_columns_du_jeu(store, jeu_affiche.cle) if dynamique else store
+        )
+        nouvelles = colonnes_masquees_sans(jeu_affiche, col, colonnes_masquees, context)
+        if nouvelles is None:
+            return no_update
+        if dynamique:
+            return store_avec_hidden_columns(store, jeu_affiche.cle, nouvelles)
+        return nouvelles
 
     clientside_callback(
         ClientsideFunction("filterPills", "focusFilter"),

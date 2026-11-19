@@ -141,7 +141,7 @@ def test_save_view_shows_box(monkeypatch, users_db_path):
     uid = _make_user()
     monkeypatch.setattr(tableau, "current_user_has_subscription", lambda: True)
     with patch.object(tableau, "current_user", _fake_user(uid)):
-        out = tableau.save_view(1, "Nouvelle", {}, [])
+        out = tableau.save_view(1, "Nouvelle", {}, [], True)
     # (is_open, feedback, refresh, active-view)
     assert out[3]["url"].endswith("_nouvelle")
 
@@ -232,7 +232,7 @@ def test_get_rows_vue_non_abonne(monkeypatch, users_db_path):
 def test_export_vue_non_abonne(monkeypatch, users_db_path):
     res = _vue_booleenne(monkeypatch)
 
-    out = tableau.download_data(1, res["filter_model"], [], 1, res)
+    out = tableau.download_data(1, res["filter_model"], [], 1, res, True)
 
     assert out["filename"].endswith(".xlsx")
     contenu = base64.b64decode(out["content"])
