@@ -24,6 +24,7 @@ from dash import (
     set_props,
 )
 
+from src.datasets import JeuDeDonnees, compteur
 from src.figures import (
     AG_GRID_LOCALE_FR,  # noqa: F401  (réexport pratique)
     ag_grid,
@@ -45,8 +46,11 @@ def grid_type(org_type: str) -> str:
     return f"{org_type}-grid"
 
 
-def entity_scope(org_type: str, entity_id: str, year) -> tuple[str, list]:
-    """WHERE SQL + params liés scopant les requêtes à cette entité (+ année).
+def entity_scope(
+    jeu: JeuDeDonnees, org_type: str, entity_id: str, year
+) -> tuple[str, list]:
+    """WHERE SQL + params liés scopant les requêtes à cette entité (+ année,
+    sur `jeu.colonne_date`).
 
     Reproduit _acheteur_scope/_titulaire_scope des pages, unifié par org_type.
     """
@@ -56,7 +60,7 @@ def entity_scope(org_type: str, entity_id: str, year) -> tuple[str, list]:
         where_sql = "acheteur_id = ?"
     params: list = [entity_id]
     if year and year != _TOUTES:
-        where_sql += ' AND YEAR("dateNotification") = ?'
+        where_sql += f' AND YEAR("{jeu.colonne_date}") = ?'
         params.append(int(year))
     return where_sql, params
 
@@ -70,21 +74,26 @@ def _sort_model_from_column_state(column_state) -> list:
     ]
 
 
-def entity_grid_column_defs(hidden_columns, column_state) -> list[dict]:
-    """columnDefs du schéma DECP + disposition (largeur/ordre) persistée."""
-    defs = grid_column_defs(hidden_columns)
+def entity_grid_column_defs(
+    jeu: JeuDeDonnees, hidden_columns, column_state
+) -> list[dict]:
+    """columnDefs du schéma du jeu + disposition (largeur/ordre) persistée."""
+    defs = grid_column_defs(jeu, hidden_columns)
     return apply_persisted_layout(defs, column_state)
 
 
-def fetch_entity_page(org_type, entity_id, year, request, *, operateurs: bool) -> tuple:
+def fetch_entity_page(
+    jeu: JeuDeDonnees, org_type, entity_id, year, request, *, operateurs: bool
+) -> tuple:
     """Datasource server-side scopé pour la grille entité.
 
     Renvoie ({"rowData": ..., "rowCount": total}, total, total_unique).
     """
     if request is None:
         return no_update, no_update, no_update
-    base_where_sql, base_params = entity_scope(org_type, entity_id, year)
+    base_where_sql, base_params = entity_scope(jeu, org_type, entity_id, year)
     rows, total, total_unique = fetch_grid_page(
+        jeu,
         request.get("filterModel") or None,
         request.get("sortModel") or None,
         request.get("startRow", 0),
@@ -97,13 +106,21 @@ def fetch_entity_page(org_type, entity_id, year, request, *, operateurs: bool) -
 
 
 def export_entity_dataframe(
-    org_type, entity_id, year, filter_model, column_state, *, operateurs: bool
+    jeu: JeuDeDonnees,
+    org_type,
+    entity_id,
+    year,
+    filter_model,
+    column_state,
+    *,
+    operateurs: bool,
 ):
     """DataFrame filtré/trié (état courant de la grille) pour l'export Excel."""
-    base_where_sql, base_params = entity_scope(org_type, entity_id, year)
+    base_where_sql, base_params = entity_scope(jeu, org_type, entity_id, year)
     sort_model = _sort_model_from_column_state(column_state)
     hidden_columns = [c["colId"] for c in (column_state or []) if c.get("hide")]
     return export_dataframe(
+        jeu,
         filter_model,
         sort_model,
         hidden_columns,
@@ -119,7 +136,9 @@ def clear_sort(column_state) -> list[dict]:
     return [{**col, "sort": None, "sortIndex": None} for col in (column_state or [])]
 
 
-def build_entity_grid(org_type, entity_id, year, hidden_columns, column_state):
+def build_entity_grid(
+    jeu: JeuDeDonnees, org_type, entity_id, year, hidden_columns, column_state
+):
     """Grille AG Grid à id pattern-matching, scopée à (entité, année).
 
     L'id inclut entity_id + year → une entrée localStorage de filterModel par
@@ -131,7 +150,7 @@ def build_entity_grid(org_type, entity_id, year, hidden_columns, column_state):
         "entity_id": entity_id,
         "year": year or _TOUTES,
     }
-    defs = entity_grid_column_defs(hidden_columns, column_state)
+    defs = entity_grid_column_defs(jeu, hidden_columns, column_state)
     return ag_grid(
         grid_id,
         defs,
@@ -142,7 +161,7 @@ def build_entity_grid(org_type, entity_id, year, hidden_columns, column_state):
     )
 
 
-def register_entity_grid_callbacks(org_type: str) -> None:
+def register_entity_grid_callbacks(jeu: JeuDeDonnees, org_type: str) -> None:
     """Enregistre les callbacks de grille pour la page org_type (acheteur/titulaire).
 
     Appelée une fois par page. Utilise des closures sur org_type ; toute la
@@ -165,6 +184,7 @@ def register_entity_grid_callbacks(org_type: str) -> None:
         if request is None or gid is None:
             return no_update
         response, total, total_unique = fetch_entity_page(
+            jeu,
             org_type,
             gid["entity_id"],
             gid["year"],
@@ -190,9 +210,9 @@ def register_entity_grid_callbacks(org_type: str) -> None:
 
         entity_id = (pathname or "").split("/")[-1]
         if hidden_columns is None:
-            hidden_columns = get_default_hidden_columns(org_type)
+            hidden_columns = get_default_hidden_columns(jeu, org_type)
         return build_entity_grid(
-            org_type, entity_id, year, hidden_columns, column_state
+            jeu, org_type, entity_id, year, hidden_columns, column_state
         )
 
     # 3) Persiste columnState (largeur/ordre/tri/visibilité) dans le store global
@@ -217,10 +237,11 @@ def register_entity_grid_callbacks(org_type: str) -> None:
         from src.utils.table import get_default_hidden_columns
 
         if hidden_columns is None:
-            hidden_columns = get_default_hidden_columns(org_type)
+            hidden_columns = get_default_hidden_columns(jeu, org_type)
         # ALL → listes (une entrée par grille présente, ici 0 ou 1).
         return [
-            entity_grid_column_defs(hidden_columns, cs) for cs in (column_states or [])
+            entity_grid_column_defs(jeu, hidden_columns, cs)
+            for cs in (column_states or [])
         ]
 
     # 4) Reset : efface filtres ET tris (columnState avec sort=None). Bouton fixe
@@ -241,7 +262,7 @@ def register_entity_grid_callbacks(org_type: str) -> None:
 
     # 4bis) Pastilles des filtres appliqués (#148).
     register_filter_pills_callbacks(
-        org_type, {"type": gtype, "entity_id": ALL, "year": ALL}
+        jeu, org_type, {"type": gtype, "entity_id": ALL, "year": ALL}
     )
 
     # 5) Export filtré (état courant de la grille). Bouton fixe → Download fixe,
@@ -267,6 +288,7 @@ def register_entity_grid_callbacks(org_type: str) -> None:
         filter_model = (filter_models or [None])[0]
         column_state = (column_states or [None])[0]
         df = export_entity_dataframe(
+            jeu,
             org_type,
             entity_id,
             year,
@@ -290,10 +312,11 @@ def register_entity_grid_callbacks(org_type: str) -> None:
         date = _dt.datetime.now().strftime("%Y-%m-%d_%H:%M:%S")
         label = nom if isinstance(nom, str) else org_type
         return dcc.send_bytes(
-            to_bytes, filename=f"decp_filtrées_{label}_{date}.{extension}"
+            to_bytes,
+            filename=f"{jeu.prefixe_fichier}_filtrées_{label}_{date}.{extension}",
         )
 
-    # 6) Meta : "X marchés (Y lignes)" + état du bouton d'export filtré
+    # 6) Meta : "X marchés (Y lignes)" (cf. `compteur`) + état du bouton d'export filtré
     #    (texte/infobulle Excel ↔ CSV selon get_button_properties).
     @callback(
         Output(f"{org_type}_nb_rows", "children"),
@@ -305,13 +328,9 @@ def register_entity_grid_callbacks(org_type: str) -> None:
     )
     def _meta(total, total_unique):
         from src.utils.frontend import get_button_properties
-        from src.utils.table import format_number
 
         total = total or 0
         total_unique = total_unique or 0
-        nb_rows = (
-            f"{format_number(total_unique) or 0} marchés "
-            f"({format_number(total) or 0} lignes)"
-        )
+        nb_rows = compteur(jeu, total_unique, total)
         disabled, children, title, download_format = get_button_properties(total)
         return nb_rows, disabled, children, title

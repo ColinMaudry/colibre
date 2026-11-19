@@ -1,10 +1,8 @@
-import os
-
 import polars as pl
 import xlsxwriter
 from polars import selectors as cs
 
-from src.db import schema
+from src.datasets import APPELS_DOFFRES, ATTRIBUTIONS, JeuDeDonnees, colonnes_grille
 from src.utils import logger
 
 
@@ -190,8 +188,9 @@ def format_values(dff: pl.DataFrame) -> pl.DataFrame:
         expr = expr.cast(pl.String)
         return pl.concat_str(expr, pl.lit(" km"))
 
-    if "montant" in dff.columns:
-        dff = dff.with_columns(pl.col("montant").pipe(format_montant).alias("montant"))
+    for col in ("montant", "montantEstime"):
+        if col in dff.columns:
+            dff = dff.with_columns(pl.col(col).pipe(format_montant).alias(col))
     if "titulaire_distance" in dff.columns:
         dff = dff.with_columns(
             pl.col("titulaire_distance")
@@ -202,8 +201,9 @@ def format_values(dff: pl.DataFrame) -> pl.DataFrame:
     return dff
 
 
-def get_default_hidden_columns(page):
-    if page == "acheteur":
+def get_default_hidden_columns(jeu: JeuDeDonnees, page):
+    """Colonnes de grille masquées par défaut sur `page` pour ce jeu."""
+    if page == "acheteur" and jeu is ATTRIBUTIONS:
         displayed_columns = [
             "objet",
             "dateNotification",
@@ -213,6 +213,9 @@ def get_default_hidden_columns(page):
             "codeCPV",
             "dureeRestanteMois",
         ]
+    elif page == "acheteur":
+        # Fiche acheteur : le nom de l'acheteur est celui de la fiche.
+        displayed_columns = [c for c in jeu.colonnes_visibles if c != "acheteur_nom"]
     elif page == "titulaire":
         displayed_columns = [
             "objet",
@@ -224,26 +227,15 @@ def get_default_hidden_columns(page):
             "dureeRestanteMois",
         ]
     elif page == "tableau":
-        displayed_columns = [
-            c.strip() for c in os.getenv("DISPLAYED_COLUMNS", "").split(",")
-        ]
+        displayed_columns = jeu.colonnes_visibles
     else:
-        displayed_columns = [
-            c.strip() for c in os.getenv("DISPLAYED_COLUMNS", "").split(",")
-        ]
+        displayed_columns = jeu.colonnes_visibles
         logger.warning(f"Invalid page: {page}")
 
-    hidden_columns = []
-
-    for col in schema.names():
-        if col in displayed_columns:
-            continue
-        else:
-            hidden_columns.append(col)
-    return hidden_columns
+    return [col for col in colonnes_grille(jeu) if col not in displayed_columns]
 
 
-def hidden_columns_from_selection(selected_rows):
+def hidden_columns_from_selection(jeu: JeuDeDonnees, selected_rows):
     """Colonnes masquées déduites des lignes cochées du sélecteur (AG Grid).
 
     [] (tout décoché) est un choix explicite : toutes les colonnes masquées.
@@ -256,27 +248,38 @@ def hidden_columns_from_selection(selected_rows):
         selected = set(selected_rows.get("ids") or [])
     else:
         selected = {row["id"] for row in (selected_rows or [])}
-    return [col for col in COLUMNS if col not in selected]
+    return [col for col in colonnes_grille(jeu) if col not in selected]
 
 
-def selection_from_hidden_columns(hidden_columns):
+def selection_from_hidden_columns(jeu: JeuDeDonnees, hidden_columns):
     """Valeur de `selectedRows` cochant les colonnes visibles (par id de ligne)."""
     hidden = set(hidden_columns)
-    return {"ids": [col for col in COLUMNS if col not in hidden]}
+    return {"ids": [col for col in colonnes_grille(jeu) if col not in hidden]}
 
 
-def postprocess_page(dff: pl.DataFrame) -> pl.DataFrame:
+def _loupe(jeu: JeuDeDonnees) -> pl.Expr:
+    """Lien 🔍 de la colonne virtuelle `marche` (valeurs déjà en chaînes)."""
+    if jeu is APPELS_DOFFRES:
+        return (
+            pl.when(pl.col("urlAvis") != "")
+            .then(
+                '<a href="'
+                + pl.col("urlAvis")
+                + '" target="_blank" rel="noopener" title="Voir l\'avis">🔍</a>'
+            )
+            .otherwise(pl.lit(""))
+        )
+    return '<a href="/marches/' + pl.col("uid") + '" title="Voir le marché">🔍</a>'
+
+
+def postprocess_page(jeu: JeuDeDonnees, dff: pl.DataFrame) -> pl.DataFrame:
     """Post-traitement à appliquer sur une page déjà paginée.
 
     À appeler après la pagination.
     """
     dff = dff.with_columns(pl.all().cast(pl.String).fill_null(""))
     if "uid" in dff.columns:
-        dff = dff.with_columns(
-            (
-                '<a href="/marches/' + pl.col("uid") + '" title="Voir le marché">🔍</a>'
-            ).alias("marche")
-        )
+        dff = dff.with_columns(_loupe(jeu).alias("marche"))
         dff = dff.select(["marche"] + [c for c in dff.columns if c != "marche"])
     dff = add_links(dff)
     if "sourceFile" in dff.columns:
@@ -285,8 +288,6 @@ def postprocess_page(dff: pl.DataFrame) -> pl.DataFrame:
         dff = format_values(dff)
     return dff
 
-
-COLUMNS = schema.names()
 
 _EXCEL_MIN_COLUMN_WIDTH = 132  # ≈ 3.5 cm à 96 DPI
 _EXCEL_HEADER_FORMAT = {

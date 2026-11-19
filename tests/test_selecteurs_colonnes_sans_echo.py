@@ -101,13 +101,17 @@ def _module(nom):
     return importlib.import_module(f"src.pages.{nom}")
 
 
+def _colonnes():
+    from src.datasets import ATTRIBUTIONS, colonnes_grille
+
+    return colonnes_grille(ATTRIBUTIONS)
+
+
 def _lignes_cochees(masquees):
     """Les lignes telles qu'AG Grid les réémet (dict complet par ligne)."""
-    from src.utils.table import COLUMNS
-
     return [
         {"id": c, "name": f"titre {c}", "description": "…"}
-        for c in COLUMNS
+        for c in _colonnes()
         if c not in masquees
     ]
 
@@ -116,11 +120,10 @@ def _lignes_cochees(masquees):
 def test_selection_identique_au_store_nest_pas_reecrite(module, page):
     from dash import no_update
 
-    from src.utils.table import COLUMNS
-
-    masquees = [COLUMNS[1], COLUMNS[3]]
+    colonnes = _colonnes()
+    masquees = [colonnes[1], colonnes[3]]
     # Ordre différent : la comparaison porte sur l'ensemble, pas sur la liste.
-    store = [COLUMNS[3], COLUMNS[1]]
+    store = [colonnes[3], colonnes[1]]
 
     resultat = _module(module).update_hidden_columns_from_checkboxes(
         _lignes_cochees(masquees), store
@@ -133,10 +136,12 @@ def test_selection_identique_au_store_nest_pas_reecrite(module, page):
 def test_store_vide_compare_au_defaut_de_la_page(module, page):
     from dash import no_update
 
-    from src.utils.table import COLUMNS, get_default_hidden_columns
+    from src.datasets import ATTRIBUTIONS
+    from src.utils.table import get_default_hidden_columns
 
-    defaut = get_default_hidden_columns(page)
-    assert defaut and len(defaut) < len(COLUMNS), (
+    colonnes = _colonnes()
+    defaut = get_default_hidden_columns(ATTRIBUTIONS, page)
+    assert defaut and len(defaut) < len(colonnes), (
         "défaut trivial : rien ne serait testé"
     )
     cb = _module(module).update_hidden_columns_from_checkboxes
@@ -144,18 +149,18 @@ def test_store_vide_compare_au_defaut_de_la_page(module, page):
     # Sélection = colonnes visibles par défaut : écho, rien à écrire.
     assert cb(_lignes_cochees(defaut), None) is no_update
     # Toute autre sélection est un vrai choix de l'utilisateur.
-    autre = [c for c in COLUMNS if c not in defaut][:1]
+    autre = [c for c in colonnes if c not in defaut][:1]
     assert cb(_lignes_cochees(autre), None) == autre
 
 
 @pytest.mark.parametrize("module,page", PAGES_DU_STORE)
 def test_selection_differente_ecrit_la_nouvelle_liste(module, page):
-    from src.utils.table import COLUMNS
+    colonnes = _colonnes()
 
     cb = _module(module).update_hidden_columns_from_checkboxes
 
-    assert cb(_lignes_cochees([COLUMNS[0]]), [COLUMNS[1]]) == [COLUMNS[0]]
+    assert cb(_lignes_cochees([colonnes[0]]), [colonnes[1]]) == [colonnes[0]]
     # Tout décocher est un choix explicite : toutes les colonnes masquées.
-    assert cb([], [COLUMNS[1]]) == COLUMNS
+    assert cb([], [colonnes[1]]) == colonnes
     # Tout cocher depuis un store non vide : plus rien de masqué.
-    assert cb(_lignes_cochees([]), [COLUMNS[1]]) == []
+    assert cb(_lignes_cochees([]), [colonnes[1]]) == []

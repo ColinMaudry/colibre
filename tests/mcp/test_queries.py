@@ -215,7 +215,7 @@ def test_search_marches_page_size_controls_limit_and_offset(monkeypatch):
 
     captured = {}
 
-    def fake_query_marches(where_sql, params, columns, order_by, limit, offset):
+    def fake_query_marches(jeu, where_sql, params, columns, order_by, limit, offset):
         captured["limit"] = limit
         captured["offset"] = offset
         return pl.DataFrame()

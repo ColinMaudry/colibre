@@ -2,6 +2,7 @@ import dash_ag_grid as dag
 import pytest
 
 import src.app  # noqa: F401  # instancie l'app → schema chargé
+from src.datasets import APPELS_DOFFRES, ATTRIBUTIONS
 from src.db import query_marches
 from src.utils.entity_grid import (
     build_entity_grid,
@@ -17,30 +18,38 @@ pytestmark = pytest.mark.usefixtures("sans_abonnement")
 
 
 def _an_acheteur_id():
-    return query_marches("TRUE", (), columns=["acheteur_id"])["acheteur_id"][0]
+    return query_marches(ATTRIBUTIONS, "TRUE", (), columns=["acheteur_id"])[
+        "acheteur_id"
+    ][0]
 
 
 def test_entity_scope_acheteur():
-    where, params = entity_scope("acheteur", "S123", None)
+    where, params = entity_scope(ATTRIBUTIONS, "acheteur", "S123", None)
     assert where == "acheteur_id = ?"
     assert params == ["S123"]
 
 
 def test_entity_scope_titulaire_requires_siret():
-    where, params = entity_scope("titulaire", "S123", None)
+    where, params = entity_scope(ATTRIBUTIONS, "titulaire", "S123", None)
     assert "titulaire_id = ?" in where
     assert "titulaire_typeIdentifiant = 'SIRET'" in where
     assert params == ["S123"]
 
 
 def test_entity_scope_with_year_adds_bound_param():
-    where, params = entity_scope("acheteur", "S123", "2025")
+    where, params = entity_scope(ATTRIBUTIONS, "acheteur", "S123", "2025")
     assert 'YEAR("dateNotification") = ?' in where
     assert params == ["S123", 2025]
 
 
+def test_entity_scope_annee_sur_la_colonne_date_du_jeu():
+    where, params = entity_scope(APPELS_DOFFRES, "acheteur", "S123", "2025")
+    assert 'YEAR("datePublicationInitiale") = ?' in where
+    assert params == ["S123", 2025]
+
+
 def test_entity_scope_toutes_les_annees_no_year_filter():
-    where, params = entity_scope("acheteur", "S123", "Toutes les années")
+    where, params = entity_scope(ATTRIBUTIONS, "acheteur", "S123", "Toutes les années")
     assert "YEAR" not in where
     assert params == ["S123"]
 
@@ -49,7 +58,7 @@ def test_fetch_entity_page_is_scoped():
     ach = _an_acheteur_id()
     request = {"startRow": 0, "endRow": 50, "filterModel": None, "sortModel": None}
     response, total, total_unique = fetch_entity_page(
-        "acheteur", ach, None, request, operateurs=False
+        ATTRIBUTIONS, "acheteur", ach, None, request, operateurs=False
     )
     assert total > 0
     assert total_unique > 0
@@ -62,13 +71,17 @@ def test_fetch_entity_page_is_scoped():
 def test_fetch_entity_page_none_request():
     from dash import no_update
 
-    out = fetch_entity_page("acheteur", "S123", None, None, operateurs=False)
+    out = fetch_entity_page(
+        ATTRIBUTIONS, "acheteur", "S123", None, None, operateurs=False
+    )
     assert out == (no_update, no_update, no_update)
 
 
 def test_export_entity_dataframe_scoped():
     ach = _an_acheteur_id()
-    df = export_entity_dataframe("acheteur", ach, None, None, None, operateurs=False)
+    df = export_entity_dataframe(
+        ATTRIBUTIONS, "acheteur", ach, None, None, None, operateurs=False
+    )
     assert df.height > 0
     assert set(df["acheteur_id"].to_list()) == {ach}
 
@@ -90,14 +103,18 @@ def test_clear_sort_empty():
 
 def test_entity_grid_column_defs_applies_persisted_layout():
     defs = entity_grid_column_defs(
-        hidden_columns=[], column_state=[{"colId": "montant", "width": 999}]
+        ATTRIBUTIONS,
+        hidden_columns=[],
+        column_state=[{"colId": "montant", "width": 999}],
     )
     by_field = {d["field"]: d for d in defs}
     assert by_field["montant"]["width"] == 999
 
 
 def test_build_entity_grid_has_pattern_matching_id_and_filter_only_persistence():
-    grid = build_entity_grid("acheteur", "S123", "Toutes les années", [], None)
+    grid = build_entity_grid(
+        ATTRIBUTIONS, "acheteur", "S123", "Toutes les années", [], None
+    )
     assert isinstance(grid, dag.AgGrid)
     assert grid.id == {
         "type": "acheteur-grid",

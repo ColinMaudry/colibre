@@ -11,7 +11,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 import src.app  # noqa: F401  # instancie l'app → register_page()
 from src.auth import db as auth_db
-from src.db import schema
+from src.datasets import ATTRIBUTIONS
 from src.pages import tableau
 from src.saved_views import db as saved_views_db
 from src.saved_views import resolve
@@ -210,7 +210,7 @@ def _vue_booleenne(monkeypatch, ast=None):
     ast = ast or And([Condition("objet", "contains", "test OU zzz")])
     query = json.dumps({"ast": ast_to_dict(ast), "columnState": []})
     token = saved_views_db.upsert(_make_user(), "tableau", "Ma vue", query)
-    return resolve.resolve_vue_param(token, schema)
+    return resolve.resolve_vue_param(token, ATTRIBUTIONS)
 
 
 def test_get_rows_vue_non_abonne(monkeypatch, users_db_path):
@@ -261,7 +261,7 @@ def test_vue_partagee_operateurs_non_abonne(dash_duo, users_db_path):
     dash_duo.wait_for_text_to_equal(".logo > h1", "colibre", timeout=6)
     dash_duo.wait_for_page(dash_duo.server_url + f"/tableau?vue={token}_ma-vue")
 
-    dash_duo.wait_for_contains_text("#nb_rows", "1 marchés (1 lignes)", timeout=15)
+    dash_duo.wait_for_contains_text("#nb_rows", "1 marché (1 ligne)", timeout=15)
     dash_duo.wait_for_contains_text("#tableau-filter-pills", "test OU zzz", timeout=10)
     assert not dash_duo.driver.find_elements(
         By.CSS_SELECTOR, "#tableau-filter-pills .filter-pills-banniere"
@@ -287,4 +287,4 @@ def test_vue_partagee_operateurs_non_abonne(dash_duo, users_db_path):
         )
 
     WebDriverWait(dash_duo.driver, 15, poll_frequency=2).until(_bandeau_visible)
-    dash_duo.wait_for_contains_text("#nb_rows", "0 marchés", timeout=10)
+    dash_duo.wait_for_contains_text("#nb_rows", "0 marché (0 ligne)", timeout=10)

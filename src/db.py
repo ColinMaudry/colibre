@@ -3,6 +3,7 @@ import os
 import re
 from pathlib import Path
 from time import sleep
+from typing import TYPE_CHECKING
 
 import duckdb
 import polars as pl
@@ -11,6 +12,9 @@ from polars.exceptions import ComputeError
 
 from src.utils import get_last_modified, logger
 from src.utils.text_normalization import NORMALIZED_COLUMNS, normalize_text_sql
+
+if TYPE_CHECKING:
+    from src.datasets import JeuDeDonnees
 
 # Format accepté par DuckDB pour memory_limit, ex. « 2GB », « 512MiB ».
 # Validé plutôt qu'interpolé tel quel : SET n'accepte pas de paramètre lié.
@@ -202,8 +206,8 @@ def _load_ao_frame(parquet_path: str) -> pl.DataFrame:
 SCHEMA_VERSION = 5
 
 # Colonnes techniques précalculées à la construction (#147). Elles servent aux
-# filtres, jamais à l'affichage : `schema` ne les contient pas, donc ni les
-# grilles, ni les exports, ni l'API ne les voient.
+# filtres, jamais à l'affichage : `load_schema` (donc `jeu.schema`) ne les
+# contient pas, donc ni les grilles, ni les exports, ni l'API ne les voient.
 _TECHNICAL_COLUMNS = set(NORMALIZED_COLUMNS.values())
 
 
@@ -339,7 +343,6 @@ def _ensure_database() -> Path:
 DB_PATH = _ensure_database()
 conn: duckdb.DuckDBPyConnection = duckdb.connect(str(DB_PATH), read_only=True)
 configure_connection(conn)
-schema: pl.Schema = load_schema(conn, "attributions")
 
 
 def get_cursor() -> duckdb.DuckDBPyConnection:
@@ -348,6 +351,7 @@ def get_cursor() -> duckdb.DuckDBPyConnection:
 
 
 def query_marches(
+    jeu: "JeuDeDonnees",
     where_sql: str = "TRUE",
     params: tuple | list = (),
     columns: list[str] | None = None,
@@ -355,16 +359,18 @@ def query_marches(
     limit: int | None = None,
     offset: int | None = None,
 ) -> pl.DataFrame:
-    """Run a parameterized SELECT against the attributions table and return Polars.
+    """SELECT paramétré sur la table du jeu, renvoyé en Polars.
 
     `where_sql` and `order_by` are trusted SQL fragments (callers are internal
     code, never user input). `params` values are passed through DuckDB's
-    parameter binding.
+    parameter binding. Sans `columns`, toutes les colonnes de `jeu.schema`.
     """
     cols = (
-        ", ".join(columns) if columns else ", ".join(f'"{c}"' for c in schema.names())
+        ", ".join(columns)
+        if columns
+        else ", ".join(f'"{c}"' for c in jeu.schema.names())
     )
-    sql = f"SELECT {cols} FROM attributions WHERE {where_sql}"
+    sql = f"SELECT {cols} FROM {jeu.table} WHERE {where_sql}"
     if order_by:
         sql += f" ORDER BY {order_by}"
     if limit is not None:
@@ -377,23 +383,29 @@ def query_marches(
     return get_cursor().execute(sql, list(params)).pl()
 
 
-def count_marches(where_sql: str = "TRUE", params: tuple | list = ()) -> int:
+def count_marches(
+    jeu: "JeuDeDonnees", where_sql: str = "TRUE", params: tuple | list = ()
+) -> int:
     """Retourne le nombre de lignes correspondant à where_sql."""
-    sql = f"SELECT COUNT(*) FROM attributions WHERE {where_sql}"
+    sql = f"SELECT COUNT(*) FROM {jeu.table} WHERE {where_sql}"
     logger.debug("count_marches: " + sql.replace("?", "{}").format(*params))
     result = get_cursor().execute(sql, list(params)).fetchone()
     return int(result[0]) if result else 0
 
 
-def count_unique_marches(where_sql: str = "TRUE", params: tuple | list = ()) -> int:
-    """Retourne le nombre de uid distincts correspondant à where_sql."""
-    sql = f"SELECT COUNT(DISTINCT uid) FROM attributions WHERE {where_sql}"
+def count_unique_marches(
+    jeu: "JeuDeDonnees", where_sql: str = "TRUE", params: tuple | list = ()
+) -> int:
+    """Nombre d'unités distinctes (marchés, appels d'offres) du jeu
+    correspondant à where_sql (cf. `jeu.sql_compte_unique`)."""
+    sql = f"SELECT {jeu.sql_compte_unique} FROM {jeu.table} WHERE {where_sql}"
     logger.debug("count_unique_marches: " + sql.replace("?", "{}").format(*params))
     result = get_cursor().execute(sql, list(params)).fetchone()
     return int(result[0]) if result else 0
 
 
 def aggregate_marches(
+    jeu: "JeuDeDonnees",
     select_sql: str,
     where_sql: str = "TRUE",
     params: tuple | list = (),
@@ -403,7 +415,7 @@ def aggregate_marches(
     limit: int | None = None,
     offset: int | None = None,
 ) -> pl.DataFrame:
-    """SELECT agrégé paramétré contre la table attributions.
+    """SELECT agrégé paramétré contre la table du jeu.
 
     `select_sql`, `group_by`, `having` et `order_by` sont des fragments SQL
     construits depuis des noms de colonnes validés (jamais de valeur
@@ -412,7 +424,7 @@ def aggregate_marches(
     colonnes validés ; ses valeurs sont liées via `params`, à la suite de
     celles du `WHERE`.
     """
-    sql = f"SELECT {select_sql} FROM attributions WHERE {where_sql}"
+    sql = f"SELECT {select_sql} FROM {jeu.table} WHERE {where_sql}"
     if group_by:
         sql += f" GROUP BY {group_by}"
     if having:
@@ -430,6 +442,7 @@ def aggregate_marches(
 
 
 def count_aggregate(
+    jeu: "JeuDeDonnees",
     select_sql: str,
     where_sql: str = "TRUE",
     params: tuple | list = (),
@@ -442,7 +455,7 @@ def count_aggregate(
     grille a besoin du nombre total de groupes pour dimensionner sa
     pagination, sans rapatrier les groupes eux-mêmes.
     """
-    inner = f"SELECT {select_sql} FROM attributions WHERE {where_sql}"
+    inner = f"SELECT {select_sql} FROM {jeu.table} WHERE {where_sql}"
     if group_by:
         inner += f" GROUP BY {group_by}"
     if having:

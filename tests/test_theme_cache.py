@@ -84,7 +84,7 @@ def test_tableau_meme_theme_meme_filtre_un_seul_calcul(tableau_mod, monkeypatch)
     monkeypatch.setattr(
         tableau_mod, "ast_to_sql", lambda ast, schema, *, operateurs: ("1=1", [])
     )
-    monkeypatch.setattr(tableau_mod, "query_marches", lambda **kw: "dff-stub")
+    monkeypatch.setattr(tableau_mod, "query_marches", lambda *a, **kw: "dff-stub")
     monkeypatch.setattr(
         tableau_mod, "build_dashboard_cards", _fake_build_dashboard_cards(calls)
     )
@@ -105,7 +105,7 @@ def test_tableau_changement_de_theme_meme_filtre_deux_calculs(tableau_mod, monke
     monkeypatch.setattr(
         tableau_mod, "ast_to_sql", lambda ast, schema, *, operateurs: ("1=1", [])
     )
-    monkeypatch.setattr(tableau_mod, "query_marches", lambda **kw: "dff-stub")
+    monkeypatch.setattr(tableau_mod, "query_marches", lambda *a, **kw: "dff-stub")
     monkeypatch.setattr(
         tableau_mod, "build_dashboard_cards", _fake_build_dashboard_cards(calls)
     )
@@ -127,7 +127,7 @@ def test_tableau_build_dashboard_cards_recoit_le_theme(tableau_mod, monkeypatch)
     monkeypatch.setattr(
         tableau_mod, "ast_to_sql", lambda ast, schema, *, operateurs: ("1=1", [])
     )
-    monkeypatch.setattr(tableau_mod, "query_marches", lambda **kw: "dff-stub")
+    monkeypatch.setattr(tableau_mod, "query_marches", lambda *a, **kw: "dff-stub")
     monkeypatch.setattr(
         tableau_mod, "build_dashboard_cards", _fake_build_dashboard_cards(calls)
     )

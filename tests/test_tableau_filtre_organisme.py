@@ -51,14 +51,14 @@ def test_filtre_org_depuis_url_trimme_la_valeur():
 def test_le_filtre_d_identifiant_passe_par_le_chemin_serveur():
     """La colonne n'a pas besoin d'être affichée : le filterModel est traduit
     en SQL côté serveur quel que soit l'état des columnDefs."""
-    from src.db import schema
+    from src.datasets import ATTRIBUTIONS
     from src.utils.query_ast import ast_to_sql, filtermodel_to_ast
 
     ast = filtermodel_to_ast(
         {"acheteur_id": {"filterType": "text", "type": "equals", "filter": "123"}},
-        schema,
+        ATTRIBUTIONS.schema,
     )
-    sql, params = ast_to_sql(ast, schema, operateurs=False)
+    sql, params = ast_to_sql(ast, ATTRIBUTIONS.schema, operateurs=False)
     assert "acheteur_id" in sql
     assert params == ["123"]
 

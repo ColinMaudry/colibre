@@ -1,7 +1,7 @@
 import json
 
 from src.auth import db as auth_db
-from src.db import schema
+from src.datasets import ATTRIBUTIONS
 from src.saved_views import db as saved_views_db
 from src.saved_views import resolve
 from src.utils.query_ast import And, Condition, Or, ast_to_dict
@@ -28,7 +28,7 @@ def test_resolve_found_applies_view(monkeypatch, users_db_path):
     uid = _make_user()
     token = _seed_view(uid, "Mes Marchés")
 
-    out = resolve.resolve_vue_param(f"{token}_mes-marches", schema)
+    out = resolve.resolve_vue_param(f"{token}_mes-marches", ATTRIBUTIONS)
 
     assert out["found"] is True
     assert out["filter_model"] == {
@@ -46,7 +46,7 @@ def test_resolve_slug_is_ignored(monkeypatch, users_db_path):
     uid = _make_user()
     token = _seed_view(uid)
     # Slug bidon → même résolution.
-    out = resolve.resolve_vue_param(f"{token}_nimportequoi", schema)
+    out = resolve.resolve_vue_param(f"{token}_nimportequoi", ATTRIBUTIONS)
     assert out["found"] is True
     assert out["token"] == token
 
@@ -54,7 +54,7 @@ def test_resolve_slug_is_ignored(monkeypatch, users_db_path):
 def test_resolve_unknown_token_returns_error(users_db_path):
     saved_views_db.init_schema()
     _make_user()
-    out = resolve.resolve_vue_param("zzzzzz_slug", schema)
+    out = resolve.resolve_vue_param("zzzzzz_slug", ATTRIBUTIONS)
     assert out["found"] is False
     assert out["error"] == resolve.NOT_FOUND_MESSAGE
     assert out["filter_model"] is None
@@ -62,7 +62,7 @@ def test_resolve_unknown_token_returns_error(users_db_path):
 
 def test_resolve_empty_param_returns_error(users_db_path):
     saved_views_db.init_schema()
-    out = resolve.resolve_vue_param("", schema)
+    out = resolve.resolve_vue_param("", ATTRIBUTIONS)
     assert out["found"] is False
     assert out["error"] == resolve.NOT_FOUND_MESSAGE
 
@@ -72,7 +72,7 @@ def test_resolve_corrupt_query_returns_error(users_db_path):
     uid = _make_user()
     # query pré-migration (pas du JSON) → même message de repli.
     token = saved_views_db.upsert(uid, "tableau", "Vieille", "filtres=a&tris=b")
-    out = resolve.resolve_vue_param(f"{token}_vieille", schema)
+    out = resolve.resolve_vue_param(f"{token}_vieille", ATTRIBUTIONS)
     assert out["found"] is False
     assert out["error"] == resolve.NOT_FOUND_MESSAGE
 
@@ -96,11 +96,11 @@ def _ouvrir(ast=VUE):
     """Résolution telle que le store vue-resolution la contient."""
     saved_views_db.init_schema()
     token = _seed_ast(_make_user(), ast)
-    return resolve.resolve_vue_param(token, schema)
+    return resolve.resolve_vue_param(token, ATTRIBUTIONS)
 
 
 def _autorise(res, filter_model):
-    return resolve.vue_autorise_operateurs(res, filter_model, schema)
+    return resolve.vue_autorise_operateurs(res, filter_model, ATTRIBUTIONS)
 
 
 def test_vue_autorise_filtre_identique(users_db_path):

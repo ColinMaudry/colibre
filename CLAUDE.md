@@ -67,7 +67,10 @@ Avant d'ajouter des fichier dans git (`git add` ou `git commit -a`), exécute `p
 ### Data layer
 
 - Data is stored as **Parquet** at rest, possibly in DuckDB, loaded in DuckDB, served from DuckDB for big queries and manipulated with **Polars** for the remaining steps
-- Path set via `DATA_FILE_PARQUET_PATH` env var; tests use `tests/test.parquet`
+- Deux tables DuckDB : `attributions` (DECP, parquet `DATA_FILE_PARQUET_PATH` ; tests : `tests/test.parquet`) et `appels_doffres` (avis BOAMP/JOUE, parquet `DATA_AO_PARQUET_PATH` ; tests : `tests/test_ao.parquet`)
+- Schémas publiés (TableSchema, distant puis cache local) : `DATA_SCHEMA_PATH`/`DATA_SCHEMA_CACHE` pour les attributions, `DATA_AO_SCHEMA_PATH`/`DATA_AO_SCHEMA_CACHE` pour les AO (`src/utils/data_schema.py`)
+- Colonnes visibles par défaut dans `/tableau` : `DISPLAYED_COLUMNS` (attributions), `DISPLAYED_COLUMNS_AO` (AO)
+- `src/datasets.py` — registre des jeux de données : `ATTRIBUTIONS`, `APPELS_DOFFRES` (`JeuDeDonnees` : table, schéma, libellés, colonne de date, tri par défaut, compteur…). Les requêtes (`src/db.py`), grilles, exports, pastilles et vues reçoivent le jeu en **paramètre obligatoire**, sans valeur par défaut ; les modules propres aux attributions (API, MCP, observatoire, SEO) passent `ATTRIBUTIONS`
 - `src/util/*.py` — helpers shared by other modules, search (`search_org`), link generation, geographic data loading
 - `src/callbacks.py` — shared Dash callbacks (e.g. `get_top_org_table`)
 - `src/figures.py` — chart and map components (Plotly Express, Dash Leaflet with marker clustering)

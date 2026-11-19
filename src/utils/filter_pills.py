@@ -20,7 +20,7 @@ from dash import (
 )
 from dash.exceptions import PreventUpdate
 
-from src.figures import DATA_SCHEMA
+from src.datasets import JeuDeDonnees
 from src.utils.table import format_number, get_default_hidden_columns
 from src.utils.text_query import analyser, en_texte, libelle_corrections
 
@@ -98,11 +98,13 @@ def _condition(spec: dict, operateurs: bool) -> tuple[str, bool, bool]:
     return f"{operateur} {_valeur(filter_type, debut)}", False, False
 
 
-def describe_filter(col: str, spec: dict, operateurs: bool) -> Description:
+def describe_filter(
+    jeu: JeuDeDonnees, col: str, spec: dict, operateurs: bool
+) -> Description:
     """Description d'une entrée de filterModel : libellé de la colonne,
     expression appliquée, corrections éventuelles et opérateurs ignorés
     (`operateurs` : l'utilisateur·ice est abonné·e)."""
-    label = DATA_SCHEMA.get(col, {}).get("title", col)
+    label = jeu.data_schema.get(col, {}).get("title", col)
     conditions = spec.get("conditions") or [spec]
     jointure = _JOINTURES.get(spec.get("operator"), " et ")
     resultats = [_condition(c, operateurs) for c in conditions]
@@ -126,8 +128,11 @@ def banniere_operateurs() -> html.Span:
     )
 
 
-def filter_pills(filter_model: dict | None, context: str, operateurs: bool) -> list:
-    """Une pastille par colonne filtrée, dans l'ordre du filterModel.
+def filter_pills(
+    jeu: JeuDeDonnees, filter_model: dict | None, context: str, operateurs: bool
+) -> list:
+    """Une pastille par colonne filtrée, dans l'ordre du filterModel, hors
+    `jeu.colonnes_hors_grille`.
 
     Corps et croix sont deux boutons frères : un clic sur la croix ne compte
     pas comme un clic sur la pastille (pas de propagation vers un parent à id).
@@ -137,7 +142,9 @@ def filter_pills(filter_model: dict | None, context: str, operateurs: bool) -> l
     pills = []
     ignores = False
     for col, spec in (filter_model or {}).items():
-        desc = describe_filter(col, spec, operateurs)
+        if col in jeu.colonnes_hors_grille:
+            continue
+        desc = describe_filter(jeu, col, spec, operateurs)
         ignores = ignores or desc.operateurs_ignores
         pills.append(
             html.Span(
@@ -179,14 +186,14 @@ def col_cliquee(triggered_id, triggered_value) -> str | None:
 
 
 def colonnes_masquees_sans(
-    col: str, colonnes_masquees: list | None, context: str
+    jeu: JeuDeDonnees, col: str, colonnes_masquees: list | None, context: str
 ) -> list | None:
     """Colonnes masquées sans `col` (store à None = colonnes masquées par
     défaut de la page). None si `col` est déjà affichée : pas de réécriture."""
     reference = (
         colonnes_masquees
         if colonnes_masquees is not None
-        else get_default_hidden_columns(context)
+        else get_default_hidden_columns(jeu, context)
     )
     if col not in reference:
         return None
@@ -201,6 +208,7 @@ def _premier(valeur):
 
 
 def register_filter_pills_callbacks(
+    jeu: JeuDeDonnees,
     context: str,
     grid_id: "str | dict",
     clear_active_view: bool = False,
@@ -221,15 +229,14 @@ def register_filter_pills_callbacks(
         *etats,
     )
     def _render(filter_model, vue_resolution=None):
-        from src.db import schema
         from src.pages._compte_shell import current_user_has_subscription
         from src.saved_views.resolve import vue_autorise_operateurs
 
         filter_model = _premier(filter_model)
         operateurs = current_user_has_subscription() or vue_autorise_operateurs(
-            vue_resolution, filter_model, schema
+            vue_resolution, filter_model, jeu
         )
-        return filter_pills(filter_model, context, operateurs)
+        return filter_pills(jeu, filter_model, context, operateurs)
 
     sorties = [Output(grid_id, "filterModel", allow_duplicate=True)]
     if clear_active_view:
@@ -272,7 +279,7 @@ def register_filter_pills_callbacks(
         col = col_cliquee(ctx.triggered_id, ctx.triggered[0]["value"])
         if col is None:
             return no_update
-        nouvelles = colonnes_masquees_sans(col, colonnes_masquees, context)
+        nouvelles = colonnes_masquees_sans(jeu, col, colonnes_masquees, context)
         return nouvelles if nouvelles is not None else no_update
 
     clientside_callback(

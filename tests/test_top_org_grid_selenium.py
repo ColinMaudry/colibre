@@ -7,11 +7,14 @@ des wildcards MATCH — la même erreur avait fait échouer la grille entité (#
 """
 
 import src.app  # noqa: F401  # instancie l'app → register_page()
+from src.datasets import ATTRIBUTIONS
 from src.db import query_marches
 
 
 def _an_acheteur_id():
-    return query_marches("TRUE", (), columns=["acheteur_id"])["acheteur_id"][0]
+    return query_marches(ATTRIBUTIONS, "TRUE", (), columns=["acheteur_id"])[
+        "acheteur_id"
+    ][0]
 
 
 def test_top_titulaires_de_la_fiche_affiche_des_lignes(dash_duo):

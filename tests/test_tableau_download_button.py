@@ -8,6 +8,7 @@ lignes côté serveur (#142, passe de correction 2)."""
 
 import pytest
 
+from src.datasets import ATTRIBUTIONS
 from src.utils.frontend import EXCEL_MAX_ROWS
 
 _UN_FILTRE = {"objet": {"filterType": "text", "type": "contains", "filter": "voirie"}}
@@ -77,7 +78,7 @@ def test_update_meta_filtre_vide_renvoie_vers_data_gouv_fr():
     assert disabled is False
     assert texte == "Télécharger toutes les données"
     assert titre == _MESSAGE_DATA_GOUV
-    assert href == tableau.DECP_CSV_COMPLET_URL
+    assert href == ATTRIBUTIONS.url_csv_complet
     assert "lignes" in nb_rows
 
 
@@ -97,7 +98,7 @@ def test_update_meta_filtre_vide_avec_colonnes_masquees_renvoie_quand_meme_vers_
         assert disabled is False
         assert texte == "Télécharger toutes les données"
         assert titre == _MESSAGE_DATA_GOUV
-        assert href == tableau.DECP_CSV_COMPLET_URL
+        assert href == ATTRIBUTIONS.url_csv_complet
 
 
 def test_download_data_filtre_vide_ne_genere_rien(monkeypatch):

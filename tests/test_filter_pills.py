@@ -1,6 +1,7 @@
 import pytest
 
 import src.app  # noqa: F401  # instancie l'app → register_page()
+from src.datasets import APPELS_DOFFRES, ATTRIBUTIONS
 from src.utils.filter_pills import (
     BANNIERE_OPERATEURS,
     col_cliquee,
@@ -104,34 +105,40 @@ def _date(type_, date_from, date_to=None):
     ],
 )
 def test_describe_filter(col, spec, attendu):
-    assert describe_filter(col, spec, True)[:2] == attendu
+    assert describe_filter(ATTRIBUTIONS, col, spec, True)[:2] == attendu
 
 
 def test_pastille_corrigee():
-    desc = describe_filter("objet", _txt("contains", "(béton OU"), True)
+    desc = describe_filter(ATTRIBUTIONS, "objet", _txt("contains", "(béton OU"), True)
     assert desc.expression == "contient béton (parenthèse manquante, OU orphelin)"
     assert desc.corrigee is True
-    pills = filter_pills({"objet": _txt("contains", "(béton OU")}, "tableau", True)
+    pills = filter_pills(
+        ATTRIBUTIONS, {"objet": _txt("contains", "(béton OU")}, "tableau", True
+    )
     assert pills[0].className == "filter-pill filter-pill-warning"
 
 
 def test_pastille_propre_sans_classe():
-    desc = describe_filter("objet", _txt("contains", "béton OU ciment"), True)
+    desc = describe_filter(
+        ATTRIBUTIONS, "objet", _txt("contains", "béton OU ciment"), True
+    )
     assert desc.expression == "contient béton OU ciment"
     assert desc.corrigee is False
     pills = filter_pills(
-        {"objet": _txt("contains", "béton OU ciment")}, "tableau", True
+        ATTRIBUTIONS, {"objet": _txt("contains", "béton OU ciment")}, "tableau", True
     )
     assert pills[0].className == "filter-pill"
 
 
 def test_expression_vide():
     assert (
-        describe_filter("objet", _txt("contains", "ET"), True).expression
+        describe_filter(ATTRIBUTIONS, "objet", _txt("contains", "ET"), True).expression
         == "n'est pas vide (ET orphelin)"
     )
     assert (
-        describe_filter("objet", _txt("notContains", "ET"), True).expression
+        describe_filter(
+            ATTRIBUTIONS, "objet", _txt("notContains", "ET"), True
+        ).expression
         == "est vide (ET orphelin)"
     )
 
@@ -142,13 +149,13 @@ def test_deux_conditions():
         "operator": "OR",
         "conditions": [_txt("contains", "béton OU"), _txt("contains", "brique")],
     }
-    desc = describe_filter("objet", spec, True)
+    desc = describe_filter(ATTRIBUTIONS, "objet", spec, True)
     assert desc.expression == "contient béton (OU orphelin) ou contient brique"
     assert desc.corrigee is True
 
 
 def test_non_abonne_saisie_telle_quelle():
-    desc = describe_filter("objet", _txt("contains", "(béton OU"), False)
+    desc = describe_filter(ATTRIBUTIONS, "objet", _txt("contains", "(béton OU"), False)
     assert desc.expression == "contient (béton OU"
     assert desc.corrigee is False
     assert desc.operateurs_ignores is True
@@ -156,18 +163,24 @@ def test_non_abonne_saisie_telle_quelle():
 
 def test_bandeau_non_abonne():
     fm = {"objet": _txt("contains", "béton OU ciment")}
-    pills = filter_pills(fm, "tableau", False)
+    pills = filter_pills(ATTRIBUTIONS, fm, "tableau", False)
     assert len(pills) == 2
     assert pills[-1].className == "filter-pills-banniere"
     assert BANNIERE_OPERATEURS in pills[-1].children
-    assert len(filter_pills(fm, "tableau", True)) == 1
+    assert len(filter_pills(ATTRIBUTIONS, fm, "tableau", True)) == 1
     phrase = {"objet": _txt("contains", '"béton OU ciment"')}
-    assert len(filter_pills(phrase, "tableau", False)) == 1
+    assert len(filter_pills(ATTRIBUTIONS, phrase, "tableau", False)) == 1
 
 
 def test_filter_pills_sans_filtre():
-    assert filter_pills(None, "tableau", True) == []
-    assert filter_pills({}, "tableau", True) == []
+    assert filter_pills(ATTRIBUTIONS, None, "tableau", True) == []
+    assert filter_pills(ATTRIBUTIONS, {}, "tableau", True) == []
+
+
+def test_filter_pills_hors_grille_sans_pastille():
+    fm = {"urlAvis": _txt("contains", "boamp"), "objet": _txt("contains", "x")}
+    pills = filter_pills(APPELS_DOFFRES, fm, "tableau", True)
+    assert [p.children[0].id["col"] for p in pills] == ["objet"]
 
 
 def test_filter_pills_ids_par_colonne():
@@ -175,7 +188,7 @@ def test_filter_pills_ids_par_colonne():
         "montant": _num("greaterThan", 5),
         "acheteur_id": _txt("equals", "123"),
     }
-    pills = filter_pills(fm, "acheteur", True)
+    pills = filter_pills(ATTRIBUTIONS, fm, "acheteur", True)
     body, remove = pills[0].children
     assert body.id == {"type": "acheteur-filter-pill", "col": "montant"}
     assert remove.id == {"type": "acheteur-filter-pill-remove", "col": "montant"}
@@ -206,19 +219,24 @@ def test_col_cliquee_renvoie_la_colonne():
 
 
 def test_colonnes_masquees_sans_devoile_la_colonne():
-    out = colonnes_masquees_sans("acheteur_id", ["acheteur_id", "montant"], "tableau")
+    out = colonnes_masquees_sans(
+        ATTRIBUTIONS, "acheteur_id", ["acheteur_id", "montant"], "tableau"
+    )
     assert out == ["montant"]
 
 
 def test_colonnes_masquees_sans_colonne_deja_visible():
-    assert colonnes_masquees_sans("acheteur_id", ["montant"], "tableau") is None
+    assert (
+        colonnes_masquees_sans(ATTRIBUTIONS, "acheteur_id", ["montant"], "tableau")
+        is None
+    )
 
 
 def test_colonnes_masquees_sans_preference_part_des_defauts():
     from src.utils.table import get_default_hidden_columns
 
-    defauts = get_default_hidden_columns("tableau")
+    defauts = get_default_hidden_columns(ATTRIBUTIONS, "tableau")
     assert "acheteur_id" in defauts  # précondition
-    out = colonnes_masquees_sans("acheteur_id", None, "tableau")
+    out = colonnes_masquees_sans(ATTRIBUTIONS, "acheteur_id", None, "tableau")
     assert "acheteur_id" not in out
     assert set(out) == set(defauts) - {"acheteur_id"}

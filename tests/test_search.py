@@ -9,6 +9,7 @@ synthétique : c'est elle qui précalcule la colonne de recherche.
 import pytest
 
 import src.utils.data as data
+from src.datasets import ATTRIBUTIONS
 from src.utils.search import search_org
 from src.utils.text_normalization import champs_recherches
 
@@ -19,11 +20,11 @@ def con_decp():
     métropole, un nom avec trait d'union.
 
     La table porte toutes les colonnes `acheteur_*` du schéma réel, car
-    `build_org_frame` groupe sur `schema.names()` ; seules celles que cherche
+    `build_org_frame` groupe sur `ATTRIBUTIONS.schema.names()` ; seules celles que cherche
     `search_org` sont renseignées."""
     import duckdb
 
-    colonnes = [c for c in data.schema.names() if c.startswith("acheteur_")]
+    colonnes = [c for c in ATTRIBUTIONS.schema.names() if c.startswith("acheteur_")]
     renseignees = champs_recherches("acheteur")
     con = duckdb.connect(":memory:")
     con.execute(

@@ -15,7 +15,8 @@ from dash import (
     register_page,
 )
 
-from src.db import aggregate_marches, count_marches, query_marches, schema
+from src.datasets import ATTRIBUTIONS
+from src.db import aggregate_marches, count_marches, query_marches
 from src.figures import (
     get_distance_histogram,
     get_org_location_map,
@@ -67,7 +68,7 @@ def get_description(acheteur_id: str | None = None) -> str:
 
 def _acheteur_scope(pathname: str, ach_year: str | None) -> tuple[str, list]:
     """WHERE SQL scopant les requêtes à cet acheteur (et éventuellement une année)."""
-    return entity_scope("acheteur", pathname.split("/")[-1], ach_year)
+    return entity_scope(ATTRIBUTIONS, "acheteur", pathname.split("/")[-1], ach_year)
 
 
 register_page(
@@ -263,7 +264,9 @@ def layout(acheteur_id=None, **kwargs):
                                 ),
                                 dbc.ModalBody(
                                     id="acheteur_columns_body",
-                                    children=make_column_picker("acheteur"),
+                                    children=make_column_picker(
+                                        ATTRIBUTIONS, "acheteur"
+                                    ),
                                 ),
                                 dbc.ModalFooter(
                                     dbc.Button(
@@ -360,9 +363,9 @@ def update_acheteur_map(pathname, ach_year):
             "titulaire_latitude",
             "titulaire_nom",
         ]
-        if col in schema.names()
+        if col in ATTRIBUTIONS.schema.names()
     ]
-    dff = query_marches(where_sql, params, columns=geo_columns)
+    dff = query_marches(ATTRIBUTIONS, where_sql, params, columns=geo_columns)
     return get_org_location_map(dff, "acheteur", "acheteur_map_leaflet")
 
 
@@ -377,6 +380,7 @@ def update_acheteur_map(pathname, ach_year):
 def update_acheteur_stats(pathname, ach_year):
     where_sql, params = _acheteur_scope(pathname, ach_year)
     agg = aggregate_marches(
+        ATTRIBUTIONS,
         "COUNT(*) AS n, COUNT(DISTINCT titulaire_id) AS nb_titulaires",
         where_sql,
         params,
@@ -403,7 +407,7 @@ def update_acheteur_stats(pathname, ach_year):
 def update_download_button_acheteur(pathname, ach_year):
     where_sql, params = _acheteur_scope(pathname, ach_year)
     download_disabled, download_text, download_title, _download_format = (
-        get_button_properties(count_marches(where_sql, params))
+        get_button_properties(count_marches(ATTRIBUTIONS, where_sql, params))
     )
     return download_disabled, download_text, download_title
 
@@ -468,7 +472,7 @@ def download_acheteur_data(
 ):
     where_sql, params = _acheteur_scope(pathname, annee)
     df_to_download = query_marches(
-        where_sql, params, order_by='"dateNotification" DESC, uid DESC'
+        ATTRIBUTIONS, where_sql, params, order_by=ATTRIBUTIONS.tri_defaut
     )
     worksheet = "DECP" if annee in ["Toutes les années", None] else annee
 
@@ -495,14 +499,14 @@ def download_acheteur_data(
     prevent_initial_call=True,
 )
 def update_hidden_columns_from_checkboxes(selected_rows, current_hidden):
-    hidden = hidden_columns_from_selection(selected_rows)
+    hidden = hidden_columns_from_selection(ATTRIBUTIONS, selected_rows)
     # Garde anti-écho (#139, #141) : poser selectedRows depuis le serveur à
     # l'ouverture de la modale fait réémettre selectedRows par AG Grid. Si
     # l'état calculé est déjà celui du store, ne rien réécrire.
     reference = (
         current_hidden
         if current_hidden is not None
-        else get_default_hidden_columns("acheteur")
+        else get_default_hidden_columns(ATTRIBUTIONS, "acheteur")
     )
     if set(hidden) == set(reference):
         return no_update
@@ -534,10 +538,10 @@ def update_checkboxes_from_hidden_columns(is_open, hidden_cols):
     # afficher, à respecter tel quel (même distinction que la garde de
     # update_hidden_columns_from_checkboxes).
     if hidden_cols is None:
-        hidden_cols = get_default_hidden_columns("acheteur")
+        hidden_cols = get_default_hidden_columns(ATTRIBUTIONS, "acheteur")
 
     # Coche toutes les colonnes qui ne sont PAS masquées
-    return selection_from_hidden_columns(hidden_cols), ""
+    return selection_from_hidden_columns(ATTRIBUTIONS, hidden_cols), ""
 
 
 @callback(
@@ -559,7 +563,7 @@ def toggle_acheteur_columns(click_open, click_close, is_open):
 )
 def update_acheteur_distance_histogram(pathname, ach_year):
     where_sql, params = _acheteur_scope(pathname, ach_year)
-    lff = query_marches(where_sql, params).lazy()
+    lff = query_marches(ATTRIBUTIONS, where_sql, params).lazy()
     fig = get_distance_histogram(lff)
     return make_card(
         title="Distance acheteur–titulaire",
@@ -570,4 +574,4 @@ def update_acheteur_distance_histogram(pathname, ach_year):
     )
 
 
-register_entity_grid_callbacks("acheteur")
+register_entity_grid_callbacks(ATTRIBUTIONS, "acheteur")

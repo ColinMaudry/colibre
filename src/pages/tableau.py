@@ -20,7 +20,8 @@ from dash import (
 )
 from flask_login import current_user
 
-from src.db import query_marches, schema
+from src.datasets import ATTRIBUTIONS, compteur
+from src.db import query_marches
 from src.figures import (
     ag_grid,
     build_dashboard_cards,
@@ -51,7 +52,6 @@ from src.utils.query_ast import (
 from src.utils.seo import META_CONTENT
 from src.utils.suivi import emettre
 from src.utils.table import (
-    format_number,
     get_default_hidden_columns,
     hidden_columns_from_selection,
     selection_from_hidden_columns,
@@ -59,14 +59,6 @@ from src.utils.table import (
     write_styled_excel,
 )
 from src.utils.top_org_grid import GRID_TYPE, fetch_top_org_page, scope_key
-
-# L'URL de l'API data.gouv.fr redirige toujours vers la dernière version
-# publiée du CSV complet des DECP (mise à jour quotidienne) : pas besoin de
-# générer nous-mêmes un export de 3,19 millions de lignes quand le tableau
-# n'a aucun filtre (#142).
-DECP_CSV_COMPLET_URL = (
-    "https://www.data.gouv.fr/api/1/datasets/r/22847056-61df-452d-837d-8b8ceadbfc52"
-)
 
 update_date_timestamp = get_data_update_timestamp(
     os.getenv("DATA_FILE_PARQUET_PATH", ""),
@@ -120,7 +112,9 @@ DATATABLE = html.Div(
     className="marches_table",
     children=ag_grid(
         "tableau_grid",
-        grid_column_defs(get_default_hidden_columns("tableau")),
+        grid_column_defs(
+            ATTRIBUTIONS, get_default_hidden_columns(ATTRIBUTIONS, "tableau")
+        ),
         event_listeners=_SHARE_DRIFT_LISTENERS,
     ),
 )
@@ -275,7 +269,7 @@ def _layout(a_un_abonnement: bool) -> list:
             ],
         ),
         dcc.Markdown(
-            f"Ce tableau contient tous les marchés attribués en France. Il vous permet d'appliquer un filtre sur une ou plusieurs colonnes, et ainsi produire la liste de marchés dont vous avez besoin. Par défaut seules quelques colonnes sont affichées, mais vous pouvez en afficher jusqu'à {len(schema.names())} en cliquant sur le bouton **Colonnes**. Cet outil est assez puissant, lisez le mode d'emploi pour en tirer pleinement partie.",
+            f"Ce tableau contient tous les marchés attribués en France. Il vous permet d'appliquer un filtre sur une ou plusieurs colonnes, et ainsi produire la liste de marchés dont vous avez besoin. Par défaut seules quelques colonnes sont affichées, mais vous pouvez en afficher jusqu'à {len(ATTRIBUTIONS.schema.names())} en cliquant sur le bouton **Colonnes**. Cet outil est assez puissant, lisez le mode d'emploi pour en tirer pleinement partie.",
             style={"maxWidth": "1000px"},
         ),
         html.Div(
@@ -368,7 +362,7 @@ def _layout(a_un_abonnement: bool) -> list:
 
                 ##### Afficher plus de colonnes
 
-                Par défaut, un nombre réduit de colonnes est affiché pour ne pas surcharger la page. Mais vous avez le choix parmi {len(schema.names())} colonnes, ce serait dommage de vous limiter !
+                Par défaut, un nombre réduit de colonnes est affiché pour ne pas surcharger la page. Mais vous avez le choix parmi {len(ATTRIBUTIONS.schema.names())} colonnes, ce serait dommage de vous limiter !
 
                 Pour afficher plus de colonnes, cliquez sur le bouton **Colonnes** et cochez les colonnes à afficher.
 
@@ -601,7 +595,9 @@ def _layout(a_un_abonnement: bool) -> list:
                                 ),
                                 dbc.ModalBody(
                                     id="tableau_columns_body",
-                                    children=make_column_picker("tableau"),
+                                    children=make_column_picker(
+                                        ATTRIBUTIONS, "tableau"
+                                    ),
                                 ),
                                 dbc.ModalFooter(
                                     dbc.Button(
@@ -651,7 +647,7 @@ def _operateurs(filter_model, vue_resolution) -> bool:
     éviter la lecture de la vue en base."""
     return current_user_has_subscription() or (
         saved_views_resolve.vue_autorise_operateurs(
-            vue_resolution, filter_model, schema
+            vue_resolution, filter_model, ATTRIBUTIONS
         )
     )
 
@@ -670,6 +666,7 @@ def get_rows_tableau(request, vue_resolution=None):
     filter_model = request.get("filterModel") or None
     sort_model = request.get("sortModel") or None
     rows, total, total_unique = fetch_grid_page(
+        ATTRIBUTIONS,
         filter_model,
         sort_model,
         request.get("startRow", 0),
@@ -692,10 +689,7 @@ def get_rows_tableau(request, vue_resolution=None):
 def update_meta(total, total_unique, filter_model):
     total = total or 0
     total_unique = total_unique or 0
-    nb_rows = (
-        f"{format_number(total_unique) or 0} marchés "
-        f"({format_number(total) or 0} lignes)"
-    )
+    nb_rows = compteur(ATTRIBUTIONS, total_unique, total)
     if not filter_model:
         # Aucun filtre (les colonnes masquées n'entrent pas en compte) :
         # renvoyer directement vers le CSV complet publié sur data.gouv.fr
@@ -708,7 +702,7 @@ def update_meta(total, total_unique, filter_model):
             False,
             "Télécharger toutes les données",
             "Le jeu de données complet est téléchargé depuis data.gouv.fr au format CSV.",
-            DECP_CSV_COMPLET_URL,
+            ATTRIBUTIONS.url_csv_complet,
         )
     download_disabled, download_text, download_title, _download_format = (
         get_button_properties(total)
@@ -717,6 +711,7 @@ def update_meta(total, total_unique, filter_model):
 
 
 register_filter_pills_callbacks(
+    ATTRIBUTIONS,
     "tableau",
     "tableau_grid",
     clear_active_view=True,
@@ -752,6 +747,7 @@ def download_data(
     ]
     hidden_columns = [c["colId"] for c in (column_state or []) if c.get("hide")]
     df = export_dataframe(
+        ATTRIBUTIONS,
         filter_model,
         sort_model,
         hidden_columns,
@@ -771,7 +767,9 @@ def download_data(
 
     emettre("Tableau", "telechargement", extension, df.height)
     date = datetime.now().strftime("%Y-%m-%d_%H:%M:%S")
-    return dcc.send_bytes(to_bytes, filename=f"decp_{date}.{extension}")
+    return dcc.send_bytes(
+        to_bytes, filename=f"{ATTRIBUTIONS.prefixe_fichier}_{date}.{extension}"
+    )
 
 
 @callback(
@@ -799,14 +797,14 @@ def update_hidden_columns_from_checkboxes(selected_rows, current_hidden):
     # apply_hidden_columns et update_checkboxes_from_hidden_columns, qui
     # distinguent aussi ce cas. Sans ce traitement uniforme, décocher/cocher
     # toutes les colonnes se faisait écraser au tour suivant.
-    hidden = hidden_columns_from_selection(selected_rows)
+    hidden = hidden_columns_from_selection(ATTRIBUTIONS, selected_rows)
     # Garde anti-écho (#139, #141) : poser selectedRows depuis le serveur à
     # l'ouverture de la modale fait réémettre selectedRows par AG Grid. Si
     # l'état calculé est déjà celui du store, ne rien réécrire.
     reference = (
         current_hidden
         if current_hidden is not None
-        else get_default_hidden_columns("tableau")
+        else get_default_hidden_columns(ATTRIBUTIONS, "tableau")
     )
     if set(hidden) == set(reference):
         return no_update
@@ -820,8 +818,8 @@ def update_hidden_columns_from_checkboxes(selected_rows, current_hidden):
 )
 def apply_hidden_columns(hidden_columns, column_state):
     if hidden_columns is None:
-        hidden_columns = get_default_hidden_columns("tableau")
-    defs = grid_column_defs(hidden_columns)
+        hidden_columns = get_default_hidden_columns(ATTRIBUTIONS, "tableau")
+    defs = grid_column_defs(ATTRIBUTIONS, hidden_columns)
     return apply_persisted_layout(defs, column_state)
 
 
@@ -853,10 +851,10 @@ def update_checkboxes_from_hidden_columns(is_open, hidden_cols):
     # est un choix explicite (« ne rien masquer »/tout afficher) et doit
     # être respecté tel quel, cf. update_hidden_columns_from_checkboxes.
     if hidden_cols is None:
-        hidden_cols = get_default_hidden_columns("tableau")
+        hidden_cols = get_default_hidden_columns(ATTRIBUTIONS, "tableau")
 
     # Coche toutes les colonnes qui ne sont PAS masquées
-    return selection_from_hidden_columns(hidden_cols), ""
+    return selection_from_hidden_columns(ATTRIBUTIONS, hidden_cols), ""
 
 
 @callback(
@@ -914,7 +912,7 @@ def resolve_vue_from_url(search: str) -> dict | None:
     values = params.get("vue")
     if not values:
         return None
-    return saved_views_resolve.resolve_vue_param(values[0], schema)
+    return saved_views_resolve.resolve_vue_param(values[0], ATTRIBUTIONS)
 
 
 _ORG_FILTER_PARAMS = ("acheteur_id", "titulaire_id")
@@ -1073,7 +1071,7 @@ def save_view(_n, name, filter_model, column_state):
     # On stocke l'AST canonique (indépendant de l'UI), pas le filterModel brut
     # d'AG Grid : cf. spec de conception, "l'AST (JSON) + columnState,
     # indépendant de l'UI".
-    ast = filtermodel_to_ast(filter_model, schema)
+    ast = filtermodel_to_ast(filter_model, ATTRIBUTIONS.schema)
     query = json.dumps({"ast": ast_to_dict(ast), "columnState": column_state or []})
     token = saved_views_db.upsert(current_user.id, "tableau", clean_name, query)
     active = {"token": token, "url": saved_views_ui.build_view_url(clean_name, token)}
@@ -1127,7 +1125,7 @@ def apply_saved_view(n_clicks, ids):
         # format (sans clé "ast") : dégradation propre, la vue se rappelle
         # sans filtre plutôt que de planter.
         ast = ast_from_dict(view.get("ast"))
-        filter_model = ast_to_filtermodel(ast, schema)
+        filter_model = ast_to_filtermodel(ast, ATTRIBUTIONS.schema)
         column_state = view.get("columnState") or []
     except (json.JSONDecodeError, TypeError, AttributeError):
         # Vue enregistrée avant la migration vers AG Grid (Task 10) : row["query"]
@@ -1198,10 +1196,13 @@ def _cards_pour_filtre(filter_model_json: str, theme: str, operateurs: bool):
     serveur (#118). `operateurs` aussi : la syntaxe booléenne (#97) change le
     SQL produit pour la même saisie.
     """
-    ast = filtermodel_to_ast(json.loads(filter_model_json), schema)
-    where_sql, params = ast_to_sql(ast, schema, operateurs=operateurs)
+    ast = filtermodel_to_ast(json.loads(filter_model_json), ATTRIBUTIONS.schema)
+    where_sql, params = ast_to_sql(ast, ATTRIBUTIONS.schema, operateurs=operateurs)
     dff = query_marches(
-        where_sql=where_sql, params=params, columns=observatoire_cards_columns()
+        ATTRIBUTIONS,
+        where_sql=where_sql,
+        params=params,
+        columns=observatoire_cards_columns(),
     )
     return build_dashboard_cards(
         dff,
@@ -1275,7 +1276,9 @@ def get_top_org_rows_tableau(request, filter_model):
         return no_update
     operateurs = current_user_has_subscription()
     where_sql, params = ast_to_sql(
-        filtermodel_to_ast(filter_model or {}, schema), schema, operateurs=operateurs
+        filtermodel_to_ast(filter_model or {}, ATTRIBUTIONS.schema),
+        ATTRIBUTIONS.schema,
+        operateurs=operateurs,
     )
     return fetch_top_org_page(
         ctx.triggered_id["org_type"], where_sql, params, request, operateurs=operateurs

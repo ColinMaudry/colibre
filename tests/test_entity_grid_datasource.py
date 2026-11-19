@@ -14,11 +14,14 @@ les stores totaux alimentés via dash.set_props.
 """
 
 import src.app  # noqa: F401  # instancie l'app → register_page()
+from src.datasets import ATTRIBUTIONS
 from src.db import query_marches
 
 
 def _an_acheteur_id():
-    return query_marches("TRUE", (), columns=["acheteur_id"])["acheteur_id"][0]
+    return query_marches(ATTRIBUTIONS, "TRUE", (), columns=["acheteur_id"])[
+        "acheteur_id"
+    ][0]
 
 
 def test_entity_grid_datasource_returns_rows_in_debug(dash_duo):
@@ -38,8 +41,8 @@ def test_entity_grid_datasource_returns_rows_in_debug(dash_duo):
         "#acheteur-grid-container .ag-center-cols-container .ag-row", timeout=15
     )
     # nb_rows alimenté via les stores totaux mis à jour par set_props côté serveur.
-    dash_duo.wait_for_contains_text("#acheteur_nb_rows", "marchés", timeout=8)
-    assert "0 marchés" not in dash_duo.find_element("#acheteur_nb_rows").text
+    dash_duo.wait_for_contains_text("#acheteur_nb_rows", "marché", timeout=8)
+    assert "0 marché" not in dash_duo.find_element("#acheteur_nb_rows").text
 
     # Aucune erreur « Mismatched MATCH wildcards » dans la console du dev-renderer.
     match_errors = [

@@ -1,7 +1,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from src.utils.data import DATA_SCHEMA
+from src.datasets import ATTRIBUTIONS
 
 _PARIS = ZoneInfo("Europe/Paris")
 
@@ -105,7 +105,7 @@ def get_button_properties(height):
 def get_enum_values_as_dict(column_name):
     try:
         options = {}
-        for value in DATA_SCHEMA[column_name]["enum"]:
+        for value in ATTRIBUTIONS.data_schema[column_name]["enum"]:
             options[value] = value
         return options
     except KeyError:

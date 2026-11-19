@@ -1,13 +1,11 @@
 import json
 import logging
-import os
-from collections import OrderedDict
 
-import httpx
 import polars as pl
 from httpx import HTTPError, get
 
-from src.db import get_cursor, query_marches, schema
+from src.datasets import ATTRIBUTIONS
+from src.db import get_cursor, query_marches
 from src.utils import logger
 from src.utils.cache import cache
 from src.utils.text_normalization import (
@@ -105,77 +103,6 @@ def get_departement_region(code_commune: str | None):
     return "", "", ""
 
 
-def _validate_schema(raw) -> dict | None:
-    if (
-        isinstance(raw, dict)
-        and isinstance(raw.get("fields"), list)
-        and raw["fields"]
-        and all(isinstance(c, dict) and "name" in c for c in raw["fields"])
-    ):
-        return raw
-    return None
-
-
-def _fetch_remote_schema(url: str | None) -> dict | None:
-    if not url:
-        return None
-    try:
-        raw = get(url, follow_redirects=True).raise_for_status().json()
-    except (
-        httpx.HTTPError,
-        httpx.TransportError,
-        httpx.TimeoutException,
-        json.JSONDecodeError,
-    ) as e:
-        logger.error(f"Schéma distant indisponible ({url}) : {e!r}")
-        return None
-    return _validate_schema(raw)
-
-
-def _load_schema_file(path: str) -> dict | None:
-    if not path or not os.path.exists(path):
-        return None
-    try:
-        with open(path) as f:
-            raw = json.load(f)
-    except (OSError, json.JSONDecodeError) as e:
-        logger.error(f"Schéma local illisible ({path}) : {e!r}")
-        return None
-    return _validate_schema(raw)
-
-
-def _persist_schema_cache(raw: dict, path: str) -> None:
-    if not path:
-        return
-    try:
-        tmp = f"{path}.tmp"
-        with open(tmp, "w") as f:
-            json.dump(raw, f)
-        os.replace(tmp, path)
-    except (OSError, ValueError) as e:
-        logger.warning(f"Écriture du cache schéma échouée ({path}) : {e!r}")
-
-
-def get_data_schema() -> dict:
-    cache_path = os.getenv("DATA_SCHEMA_CACHE", "./schema.cache.json")
-    raw = _fetch_remote_schema(os.getenv("DATA_SCHEMA_PATH"))
-    if raw is not None:
-        _persist_schema_cache(raw, cache_path)
-    else:
-        raw = _load_schema_file(cache_path)
-    if raw is None:
-        raise RuntimeError("Aucun schéma disponible (ni distant ni cache).")
-    schema = OrderedDict((c["name"], c) for c in raw["fields"])
-    for col in schema.keys():
-        new_obj = schema[col]
-        if "enum" in new_obj:
-            enums = ", ".join(new_obj["enum"])
-            new_obj["description"] = (
-                f"{new_obj['description']} Valeurs possibles : {enums}"
-            )
-    return schema
-
-
 def prepare_dashboard_data(
     columns: list[str] | None = None, *, operateurs: bool, **filter_params
 ) -> pl.DataFrame:
@@ -193,13 +120,15 @@ def prepare_dashboard_data(
     from src.utils.table_sql import dashboard_filters_to_sql
 
     where_sql, params = dashboard_filters_to_sql(**filter_params, operateurs=operateurs)
-    return query_marches(where_sql=where_sql, params=params, columns=columns)
+    return query_marches(
+        ATTRIBUTIONS, where_sql=where_sql, params=params, columns=columns
+    )
 
 
 def build_org_frame(org_type: str) -> pl.DataFrame:
     org_cols = [
         c
-        for c in schema.names()
+        for c in ATTRIBUTIONS.schema.names()
         if c.startswith(f"{org_type}_")
         and c
         not in (
@@ -228,16 +157,6 @@ DF_ACHETEURS = build_org_frame("acheteur")
 DF_TITULAIRES = build_org_frame("titulaire")
 DEPARTEMENTS = get_departements()
 DEPARTEMENTS_GEOJSON = get_departements_geojson()
-DATA_SCHEMA = get_data_schema()
-# Colonne virtuelle (dérivée de uid) : lien loupe vers la fiche du marché.
-# Absente du schéma DuckDB, créée à l'affichage dans postprocess_page().
-DATA_SCHEMA["marche"] = {
-    "name": "marche",
-    "type": "string",
-    "title": "Marché",
-    "description": "Lien vers la fiche détaillée du marché.",
-}
-
 
 # Libellés français des types Table Schema, alignés sur la documentation
 # francophone du standard (Validata / schema.data.gouv.fr). Le schéma DECP
@@ -283,6 +202,6 @@ def schema_field_rows() -> list[dict]:
             "type": field_type_label(field),
             "description": field.get("description", ""),
         }
-        for name, field in DATA_SCHEMA.items()
+        for name, field in ATTRIBUTIONS.data_schema.items()
         if name != "marche"
     ]

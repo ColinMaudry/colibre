@@ -1,14 +1,18 @@
+import polars as pl
 import pytest
 
 import src.app  # noqa: F401  # instancie l'app → register_page() des pages
+from src.datasets import APPELS_DOFFRES, ATTRIBUTIONS
 from src.pages.tableau import reset_view
 from src.utils import grid as grid_module
 from src.utils.grid import (
+    _cached_count,
     apply_persisted_layout,
     export_dataframe,
     fetch_grid_page,
     grid_column_defs,
 )
+from src.utils.table import postprocess_page
 
 
 @pytest.fixture(scope="module")
@@ -37,7 +41,7 @@ def reset_cache(flask_app):
 
 
 def test_column_defs_have_field_and_filter():
-    defs = grid_column_defs(hidden_columns=[])
+    defs = grid_column_defs(ATTRIBUTIONS, hidden_columns=[])
     by_field = {d["field"]: d for d in defs}
     assert "objet" in by_field
     # filtre texte par défaut
@@ -49,13 +53,15 @@ def test_column_defs_have_field_and_filter():
 
 
 def test_column_defs_hidden_flag():
-    defs = grid_column_defs(hidden_columns=["objet"])
+    defs = grid_column_defs(ATTRIBUTIONS, hidden_columns=["objet"])
     by_field = {d["field"]: d for d in defs}
     assert by_field["objet"]["hide"] is True
 
 
 def test_fetch_grid_page_returns_rows_and_count():
-    rows, total, total_unique = fetch_grid_page(None, None, 0, 20, operateurs=False)
+    rows, total, total_unique = fetch_grid_page(
+        ATTRIBUTIONS, None, None, 0, 20, operateurs=False
+    )
     assert isinstance(rows, list)
     assert isinstance(total, int)
     assert total >= len(rows)
@@ -67,31 +73,35 @@ def test_fetch_grid_page_returns_rows_and_count():
 
 
 def test_fetch_grid_page_filter_reduces_count():
-    _, total_all, _ = fetch_grid_page(None, None, 0, 1, operateurs=False)
+    _, total_all, _ = fetch_grid_page(ATTRIBUTIONS, None, None, 0, 1, operateurs=False)
     fm = {"objet": {"filterType": "text", "type": "contains", "filter": "zzzzzznope"}}
-    rows, total_filtered, _ = fetch_grid_page(fm, None, 0, 20, operateurs=False)
+    rows, total_filtered, _ = fetch_grid_page(
+        ATTRIBUTIONS, fm, None, 0, 20, operateurs=False
+    )
     assert total_filtered <= total_all
     assert rows == [] and total_filtered == 0
 
 
 def test_fetch_grid_page_offset_slicing():
-    rows, _, _ = fetch_grid_page(None, None, 0, 5, operateurs=False)
+    rows, _, _ = fetch_grid_page(ATTRIBUTIONS, None, None, 0, 5, operateurs=False)
     assert len(rows) <= 5
 
 
 def test_export_dataframe_excludes_hidden_columns():
-    df = export_dataframe(None, None, hidden_columns=["objet"], operateurs=False)
+    df = export_dataframe(
+        ATTRIBUTIONS, None, None, hidden_columns=["objet"], operateurs=False
+    )
     assert "objet" not in df.columns
 
 
 def test_export_dataframe_sans_colonne_technique():
-    df = export_dataframe(None, None, hidden_columns=[], operateurs=False)
+    df = export_dataframe(ATTRIBUTIONS, None, None, hidden_columns=[], operateurs=False)
     assert "objet_normalise" not in df.columns
 
 
 def test_export_dataframe_applies_filter():
     fm = {"objet": {"filterType": "text", "type": "contains", "filter": "zzzzzznope"}}
-    df = export_dataframe(fm, None, hidden_columns=[], operateurs=False)
+    df = export_dataframe(ATTRIBUTIONS, fm, None, hidden_columns=[], operateurs=False)
     assert df.height == 0
 
 
@@ -99,11 +109,14 @@ def test_export_dataframe_applies_base_scope():
     """base_where_sql restreint l'export à un sous-ensemble (ex. un acheteur),
     en plus du filterModel — utilisé par acheteur.py/titulaire.py (#41)."""
     # Récupère un acheteur_id présent dans le jeu de test.
-    unscoped = export_dataframe(None, None, hidden_columns=[], operateurs=False)
+    unscoped = export_dataframe(
+        ATTRIBUTIONS, None, None, hidden_columns=[], operateurs=False
+    )
     assert unscoped.height > 0
     an_acheteur = unscoped["acheteur_id"][0]
 
     scoped = export_dataframe(
+        ATTRIBUTIONS,
         None,
         None,
         hidden_columns=[],
@@ -123,17 +136,17 @@ def test_fetch_grid_page_caches_count_across_scroll_blocks(flask_app, monkeypatc
     call_count = {"n": 0}
     real_count_marches = grid_module.count_marches
 
-    def counting_count_marches(where_sql, params):
+    def counting_count_marches(jeu, where_sql, params):
         call_count["n"] += 1
-        return real_count_marches(where_sql, params)
+        return real_count_marches(jeu, where_sql, params)
 
     monkeypatch.setattr(grid_module, "count_marches", counting_count_marches)
 
     fm = {"objet": {"filterType": "text", "type": "contains", "filter": "route"}}
     with flask_app.app_context():
-        _, total1, _ = fetch_grid_page(fm, None, 0, 20, operateurs=False)
-        _, total2, _ = fetch_grid_page(fm, None, 20, 40, operateurs=False)
-        _, total3, _ = fetch_grid_page(fm, None, 40, 60, operateurs=False)
+        _, total1, _ = fetch_grid_page(ATTRIBUTIONS, fm, None, 0, 20, operateurs=False)
+        _, total2, _ = fetch_grid_page(ATTRIBUTIONS, fm, None, 20, 40, operateurs=False)
+        _, total3, _ = fetch_grid_page(ATTRIBUTIONS, fm, None, 40, 60, operateurs=False)
 
     assert call_count["n"] == 1
     assert total1 == total2 == total3
@@ -222,3 +235,60 @@ def test_apply_persisted_layout_noop_without_prior_state():
     defs = [{"field": "marche", "width": 60}, {"field": "objet", "minWidth": 360}]
     assert apply_persisted_layout(defs, None) == defs
     assert apply_persisted_layout(defs, []) == defs
+
+
+def test_fetch_grid_page_par_jeu():
+    rows, total, unique = fetch_grid_page(
+        APPELS_DOFFRES,
+        {"acheteur_id": {"filterType": "text", "type": "equals", "filter": "123"}},
+        None,
+        0,
+        100,
+        operateurs=False,
+    )
+    assert (total, unique) == (2, 1)
+    _, total_a, _ = fetch_grid_page(ATTRIBUTIONS, None, None, 0, 100, operateurs=False)
+    assert total_a == 1
+
+
+def test_cache_compte_distinct_par_table():
+    assert _cached_count("attributions", "TRUE", ()) == 1
+    assert _cached_count("appels_doffres", "TRUE", ()) == 4
+
+
+def test_tri_sur_colonne_absente_ignore():
+    rows, _, _ = fetch_grid_page(
+        APPELS_DOFFRES,
+        None,
+        [{"colId": "montant", "sort": "asc"}],
+        0,
+        10,
+        operateurs=False,
+    )
+    assert len(rows) == 4
+
+
+def test_loupe_ao_et_urlavis_hors_grille():
+    rows, _, _ = fetch_grid_page(APPELS_DOFFRES, None, None, 0, 10, operateurs=False)
+    lot = next(r for r in rows if "24-1" in r["urlAvis"])
+    assert 'target="_blank"' in lot["marche"]
+    assert 'href="https://www.boamp.fr' in lot["marche"]
+    assert "urlAvis" not in {d.get("field") for d in grid_column_defs(APPELS_DOFFRES)}
+    assert (
+        "urlAvis"
+        in export_dataframe(
+            APPELS_DOFFRES, None, None, ["objet"], operateurs=False
+        ).columns
+    )
+
+
+def test_loupe_ao_vide_sans_urlavis():
+    df = pl.DataFrame(
+        {
+            "uid": ["x"],
+            "urlAvis": [None],
+            "sourceFile": ["f"],
+            "sourceDataset": ["boamp"],
+        }
+    )
+    assert "None" not in postprocess_page(APPELS_DOFFRES, df)["marche"][0]

@@ -18,6 +18,7 @@ from dash import (
 )
 from flask_login import current_user
 
+from src.datasets import ATTRIBUTIONS
 from src.db import count_marches, count_unique_marches
 from src.figures import (
     build_dashboard_cards,
@@ -818,8 +819,8 @@ def update_download_button_observatoire(filter_params):
     where_sql, params = dashboard_filters_to_sql(
         **(filter_params or {}), operateurs=current_user_has_subscription()
     )
-    height = count_marches(where_sql, params)
-    total_unique = count_unique_marches(where_sql, params)
+    height = count_marches(ATTRIBUTIONS, where_sql, params)
+    total_unique = count_unique_marches(ATTRIBUTIONS, where_sql, params)
 
     nb_rows = f"{format_number(height)} lignes ({format_number(total_unique)} marchés)"
     download_disabled, download_text, download_title, _download_format = (

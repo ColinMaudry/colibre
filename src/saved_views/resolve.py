@@ -1,11 +1,12 @@
 """Résolution publique d'une vue depuis le paramètre d'URL ?vue=<token>_<slug>.
 
 Fonction pure (aucune dépendance à Dash), testable directement : elle prend le
-paramètre brut et le schéma, renvoie un dict décrivant la vue à appliquer ou une
-erreur. Le slug est ignoré ; seul le jeton fait foi.
+paramètre brut et le jeu de données, renvoie un dict décrivant la vue à
+appliquer ou une erreur. Le slug est ignoré ; seul le jeton fait foi.
 """
 
 import json
+from typing import TYPE_CHECKING
 
 from src.saved_views import db, ui
 from src.utils import logger
@@ -15,6 +16,9 @@ from src.utils.query_ast import (
     ast_to_filtermodel,
     filtermodel_to_ast,
 )
+
+if TYPE_CHECKING:
+    from src.datasets import JeuDeDonnees
 
 NOT_FOUND_MESSAGE = "Cette vue est introuvable ou a été supprimée."
 
@@ -31,7 +35,7 @@ def _error() -> dict:
     }
 
 
-def resolve_vue_param(vue_param: str | None, schema) -> dict:
+def resolve_vue_param(vue_param: str | None, jeu: "JeuDeDonnees") -> dict:
     token = ui.token_from_vue_param(vue_param)
     if not token:
         return _error()
@@ -42,7 +46,7 @@ def resolve_vue_param(vue_param: str | None, schema) -> dict:
         view = json.loads(row["query"])
         # AST canonique stocké par save_view (cf. spec vues sauvegardées).
         ast = ast_from_dict(view.get("ast"))
-        filter_model = ast_to_filtermodel(ast, schema)
+        filter_model = ast_to_filtermodel(ast, jeu.schema)
         column_state = view.get("columnState") or []
     except (json.JSONDecodeError, TypeError, AttributeError):
         # Vue pré-migration (query string, pas du JSON) : repli propre, même
@@ -77,7 +81,7 @@ def _forme_canonique(filter_model: dict | None, schema) -> dict:
 
 
 def vue_autorise_operateurs(
-    vue_resolution: dict | None, filter_model: dict | None, schema
+    vue_resolution: dict | None, filter_model: dict | None, jeu: "JeuDeDonnees"
 ) -> bool:
     """Vrai si `filter_model` est exactement le filtre de la vue ouverte par
     ?vue= (#97) : ses opérateurs booléens s'appliquent alors sans abonnement.
@@ -94,7 +98,9 @@ def vue_autorise_operateurs(
         return False
     try:
         ast = ast_from_dict(json.loads(row["query"]).get("ast"))
-        vue = ast_to_filtermodel(ast, schema)
+        vue = ast_to_filtermodel(ast, jeu.schema)
     except (json.JSONDecodeError, TypeError, AttributeError):
         return False
-    return _forme_canonique(vue, schema) == _forme_canonique(filter_model, schema)
+    return _forme_canonique(vue, jeu.schema) == _forme_canonique(
+        filter_model, jeu.schema
+    )

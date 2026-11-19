@@ -7,7 +7,21 @@ import duckdb
 import polars as pl
 import pytest
 
-from src.db import _load_ao_frame, build_database, should_rebuild
+from src.datasets import ATTRIBUTIONS
+from src.db import _load_ao_frame, build_database, load_schema, should_rebuild
+
+
+def _attributions_courantes():
+    """ATTRIBUTIONS avec le schéma de la base à laquelle `src.db` est branché :
+    `test_query_marches_returns_polars_frame` recharge `src.db` sur une base au
+    schéma réduit, alors que `ATTRIBUTIONS.schema` reste celui du conftest."""
+    import dataclasses
+
+    import src.db
+
+    return dataclasses.replace(
+        ATTRIBUTIONS, schema=load_schema(src.db.conn, "attributions")
+    )
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -288,7 +302,7 @@ def test_query_marches_returns_polars_frame(built_db, monkeypatch):
     importlib.reload(src.db)
     from src.db import query_marches
 
-    frame = query_marches("acheteur_id = ?", ("123",))
+    frame = query_marches(_attributions_courantes(), "acheteur_id = ?", ("123",))
     assert isinstance(frame, pl.DataFrame)
     assert frame.height == 2
     assert set(frame["uid"].to_list()) == {"1", "2"}
@@ -297,7 +311,7 @@ def test_query_marches_returns_polars_frame(built_db, monkeypatch):
 def test_count_marches_returns_total_without_filter():
     from src.db import count_marches
 
-    n = count_marches()
+    n = count_marches(ATTRIBUTIONS)
     assert isinstance(n, int)
     assert n > 0
 
@@ -305,14 +319,14 @@ def test_count_marches_returns_total_without_filter():
 def test_count_marches_with_filter():
     from src.db import count_marches
 
-    n = count_marches('"uid" = ?', ["__nonexistent__"])
+    n = count_marches(ATTRIBUTIONS, '"uid" = ?', ["__nonexistent__"])
     assert n == 0
 
 
 def test_count_unique_marches_respects_distinct():
     from src.db import count_unique_marches
 
-    n = count_unique_marches()
+    n = count_unique_marches(ATTRIBUTIONS)
     assert isinstance(n, int)
     assert n > 0
 
@@ -320,8 +334,8 @@ def test_count_unique_marches_respects_distinct():
 def test_query_marches_with_offset():
     from src.db import query_marches
 
-    page_0 = query_marches(limit=2, offset=0)
-    page_1 = query_marches(limit=2, offset=2)
+    page_0 = query_marches(_attributions_courantes(), limit=2, offset=0)
+    page_1 = query_marches(_attributions_courantes(), limit=2, offset=2)
     if page_0.height == 2 and page_1.height >= 1:
         assert set(page_0["uid"].to_list()).isdisjoint(set(page_1["uid"].to_list()))
 
@@ -485,19 +499,21 @@ def test_build_ajoute_les_colonnes_nom_normalisees(built_db):
 
 
 def test_colonnes_normalisees_masquees_du_schema():
-    from src.db import query_marches, schema
-    from src.utils.table import COLUMNS
+    from src.datasets import colonnes_grille
+    from src.db import query_marches
 
+    jeu = _attributions_courantes()
     for colonne in (
         "objet_normalise",
         "acheteur_nom_normalise",
         "titulaire_nom_normalise",
     ):
-        assert colonne not in schema.names()
-        assert colonne not in COLUMNS
-        assert colonne not in query_marches(limit=1).columns
+        assert colonne not in ATTRIBUTIONS.schema.names()
+        assert colonne not in colonnes_grille(ATTRIBUTIONS)
+        assert colonne not in jeu.schema.names()
+        assert colonne not in query_marches(jeu, limit=1).columns
     # Les colonnes restent lisibles quand on les demande explicitement.
-    assert query_marches(columns=["acheteur_nom_normalise"], limit=1).columns == [
+    assert query_marches(jeu, columns=["acheteur_nom_normalise"], limit=1).columns == [
         "acheteur_nom_normalise"
     ]
 

@@ -17,11 +17,11 @@ import dash_ag_grid as dag
 import polars as pl
 from dash import no_update
 
-from src.db import aggregate_marches, count_aggregate, schema
+from src.datasets import ATTRIBUTIONS
+from src.db import aggregate_marches, count_aggregate
 from src.figures import AG_GRID_FILTER_PARAMS, AG_GRID_LOCALE_FR, AG_GRID_THEME
 from src.utils import logger
 from src.utils.cache import cache
-from src.utils.data import DATA_SCHEMA
 from src.utils.query_ast import ast_to_sql, filtermodel_to_ast
 from src.utils.table import add_links
 
@@ -52,7 +52,7 @@ def group_columns(org_type: str, extra_columns=()) -> list[str]:
     if org_type == "titulaire":
         cols.append("titulaire_typeIdentifiant")
     cols += [c for c in extra_columns if c not in cols]
-    return [c for c in cols if c in schema.names()]
+    return [c for c in cols if c in ATTRIBUTIONS.schema.names()]
 
 
 def _to_number(value):
@@ -129,7 +129,9 @@ def top_org_filter_sql(
         model.pop(column)
 
     where_sql, where_params = ast_to_sql(
-        filtermodel_to_ast(model, schema), schema, operateurs=operateurs
+        filtermodel_to_ast(model, ATTRIBUTIONS.schema),
+        ATTRIBUTIONS.schema,
+        operateurs=operateurs,
     )
     having_sql, having_params = _having_sql(agg_spec)
     return where_sql, where_params, having_sql, having_params
@@ -172,6 +174,7 @@ def _cached_top_count(select_sql, where_sql, params, group_by, having) -> int:
     src/utils/grid.py, même raison).
     """
     return count_aggregate(
+        ATTRIBUTIONS,
         select_sql=select_sql,
         where_sql=where_sql,
         params=params,
@@ -230,6 +233,7 @@ def fetch_top_org_page(
     start = int(request.get("startRow", 0))
     end = int(request.get("endRow", start))
     dff = aggregate_marches(
+        ATTRIBUTIONS,
         select_sql=select_sql,
         where_sql=scoped_where,
         params=query_params,
@@ -295,7 +299,7 @@ def top_org_column_defs(org_type: str, extra_columns=()) -> list[dict]:
             continue
         col_def = {
             "field": column,
-            "headerName": DATA_SCHEMA.get(column, {}).get("title", column),
+            "headerName": ATTRIBUTIONS.data_schema.get(column, {}).get("title", column),
             "sortable": True,
             "filter": "agNumberColumnFilter"
             if column in numeric

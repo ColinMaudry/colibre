@@ -26,13 +26,20 @@ def sample_lff():
     )
 
 
+def _colonnes(jeu=None):
+    from src.datasets import ATTRIBUTIONS, colonnes_grille
+
+    return colonnes_grille(jeu or ATTRIBUTIONS)
+
+
 def test_postprocess_page_adds_marche_column():
     """postprocess_page doit créer une colonne 'marche' en première position,
     un lien 🔍 vers /marches/{uid}, tout en conservant la colonne uid."""
+    from src.datasets import ATTRIBUTIONS
     from src.utils.table import postprocess_page
 
     dff = pl.DataFrame({"uid": ["abc"], "objet": ["Travaux divers"]})
-    result = postprocess_page(dff)
+    result = postprocess_page(ATTRIBUTIONS, dff)
 
     # 'marche' existe et est la première colonne
     assert result.columns[0] == "marche"
@@ -46,12 +53,56 @@ def test_postprocess_page_adds_marche_column():
 
 def test_postprocess_page_without_uid_has_no_marche():
     """Sans colonne uid, aucune colonne 'marche' n'est ajoutée."""
+    from src.datasets import ATTRIBUTIONS
     from src.utils.table import postprocess_page
 
     dff = pl.DataFrame({"objet": ["Travaux divers"]})
-    result = postprocess_page(dff)
+    result = postprocess_page(ATTRIBUTIONS, dff)
 
     assert "marche" not in result.columns
+
+
+def test_postprocess_page_loupe_ao_vers_l_avis():
+    from src.datasets import APPELS_DOFFRES
+    from src.utils.table import postprocess_page
+
+    dff = pl.DataFrame({"uid": ["boamp_1_0"], "urlAvis": ["https://www.boamp.fr/x"]})
+    loupe = postprocess_page(APPELS_DOFFRES, dff)["marche"][0]
+
+    assert loupe == (
+        '<a href="https://www.boamp.fr/x" target="_blank" rel="noopener" '
+        'title="Voir l\'avis">🔍</a>'
+    )
+
+
+def test_format_values_formate_montant_estime_en_euros():
+    from src.utils.table import format_values
+
+    dff = pl.DataFrame({"montantEstime": ["12500.0"]})
+
+    assert format_values(dff)["montantEstime"][0] == "12 500 €"
+
+
+def test_colonnes_masquees_par_defaut_des_ao():
+    from src.datasets import APPELS_DOFFRES
+    from src.utils.table import get_default_hidden_columns
+
+    tableau = get_default_hidden_columns(APPELS_DOFFRES, "tableau")
+    acheteur = get_default_hidden_columns(APPELS_DOFFRES, "acheteur")
+
+    assert set(_colonnes(APPELS_DOFFRES)) - set(tableau) == set(
+        APPELS_DOFFRES.colonnes_visibles
+    ) & set(_colonnes(APPELS_DOFFRES))
+    assert "acheteur_nom" not in tableau
+    assert "acheteur_nom" in acheteur
+    assert "urlAvis" not in tableau
+
+
+def test_selecteur_ao_sans_colonne_hors_grille():
+    from src.datasets import APPELS_DOFFRES
+    from src.utils.table import selection_from_hidden_columns
+
+    assert "urlAvis" not in selection_from_hidden_columns(APPELS_DOFFRES, [])["ids"]
 
 
 # Sélecteur de colonnes en AG Grid (#141) : conversion entre les lignes cochées
@@ -59,56 +110,66 @@ def test_postprocess_page_without_uid_has_no_marche():
 
 
 def test_hidden_columns_from_selection_masque_les_colonnes_non_cochees():
-    from src.utils.table import COLUMNS, hidden_columns_from_selection
+    from src.datasets import ATTRIBUTIONS
+    from src.utils.table import hidden_columns_from_selection
 
-    cochees = [COLUMNS[2], COLUMNS[0]]  # ordre volontairement inversé
+    colonnes = _colonnes()
+    cochees = [colonnes[2], colonnes[0]]  # ordre volontairement inversé
     # Lignes telles qu'AG Grid les réémet : la ligne entière, pas que l'id.
     lignes = [{"id": c, "name": f"titre {c}", "description": "…"} for c in cochees]
 
-    masquees = hidden_columns_from_selection(lignes)
+    masquees = hidden_columns_from_selection(ATTRIBUTIONS, lignes)
 
-    assert masquees == [c for c in COLUMNS if c not in cochees]
-    assert COLUMNS[1] in masquees
-    assert COLUMNS[0] not in masquees and COLUMNS[2] not in masquees
+    assert masquees == [c for c in colonnes if c not in cochees]
+    assert colonnes[1] in masquees
+    assert colonnes[0] not in masquees and colonnes[2] not in masquees
 
 
 @pytest.mark.parametrize("selection", [[], None])
 def test_hidden_columns_from_selection_vide_masque_tout(selection):
     """Tout décocher est un choix explicite : toutes les colonnes masquées."""
-    from src.utils.table import COLUMNS, hidden_columns_from_selection
+    from src.datasets import ATTRIBUTIONS
+    from src.utils.table import hidden_columns_from_selection
 
-    assert len(COLUMNS) > 3
-    assert hidden_columns_from_selection(selection) == COLUMNS
+    colonnes = _colonnes()
+    assert len(colonnes) > 3
+    assert hidden_columns_from_selection(ATTRIBUTIONS, selection) == colonnes
 
 
 def test_selection_from_hidden_columns_coche_les_colonnes_visibles():
-    from src.utils.table import COLUMNS, selection_from_hidden_columns
+    from src.datasets import ATTRIBUTIONS
+    from src.utils.table import selection_from_hidden_columns
 
-    masquees = [COLUMNS[3], COLUMNS[1]]
+    colonnes = _colonnes()
+    masquees = [colonnes[3], colonnes[1]]
 
-    selection = selection_from_hidden_columns(masquees)
+    selection = selection_from_hidden_columns(ATTRIBUTIONS, masquees)
 
-    assert selection == {"ids": [c for c in COLUMNS if c not in masquees]}
-    assert COLUMNS[0] in selection["ids"]
+    assert selection == {"ids": [c for c in colonnes if c not in masquees]}
+    assert colonnes[0] in selection["ids"]
 
 
 def test_selection_from_hidden_columns_vide_coche_tout():
-    from src.utils.table import COLUMNS, selection_from_hidden_columns
+    from src.datasets import ATTRIBUTIONS
+    from src.utils.table import selection_from_hidden_columns
 
-    assert selection_from_hidden_columns([]) == {"ids": COLUMNS}
+    assert selection_from_hidden_columns(ATTRIBUTIONS, []) == {"ids": _colonnes()}
 
 
 def test_selection_et_colonnes_masquees_aller_retour():
+    from src.datasets import ATTRIBUTIONS
     from src.utils.table import (
-        COLUMNS,
         hidden_columns_from_selection,
         selection_from_hidden_columns,
     )
 
-    masquees = [COLUMNS[1], COLUMNS[4], COLUMNS[-1]]
-    lignes = [{"id": i} for i in selection_from_hidden_columns(masquees)["ids"]]
+    colonnes = _colonnes()
+    masquees = [colonnes[1], colonnes[4], colonnes[-1]]
+    lignes = [
+        {"id": i} for i in selection_from_hidden_columns(ATTRIBUTIONS, masquees)["ids"]
+    ]
 
-    assert hidden_columns_from_selection(lignes) == masquees
+    assert hidden_columns_from_selection(ATTRIBUTIONS, lignes) == masquees
 
 
 def test_hidden_columns_from_selection_accepte_la_forme_ids():
@@ -116,14 +177,16 @@ def test_hidden_columns_from_selection_accepte_la_forme_ids():
     callback « cases → store » : Dash chaîne les callbacks sur la sortie écrite,
     avant qu'AG Grid ne réémette la sélection sous forme de lignes. Vu en
     navigateur : sans ce cas, le callback levait une erreur (HTTP 500)."""
-    from src.utils.table import COLUMNS, hidden_columns_from_selection
+    from src.datasets import ATTRIBUTIONS
+    from src.utils.table import hidden_columns_from_selection
 
-    cochees = [COLUMNS[0], COLUMNS[2]]
+    colonnes = _colonnes()
+    cochees = [colonnes[0], colonnes[2]]
 
-    masquees = hidden_columns_from_selection({"ids": cochees})
+    masquees = hidden_columns_from_selection(ATTRIBUTIONS, {"ids": cochees})
 
-    assert masquees == [c for c in COLUMNS if c not in cochees]
-    assert COLUMNS[1] in masquees
+    assert masquees == [c for c in colonnes if c not in cochees]
+    assert colonnes[1] in masquees
 
 
 def test_add_links_ajoute_le_raccourci_tableau(sample_lff):

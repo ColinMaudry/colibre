@@ -71,34 +71,38 @@ def test_modale_fermee_naecrit_rien(tableau):
 
 
 def test_modale_ouverte_coche_les_colonnes_visibles(tableau):
-    from src.utils.table import COLUMNS
+    from src.datasets import ATTRIBUTIONS, colonnes_grille
+
+    colonnes = colonnes_grille(ATTRIBUTIONS)
 
     coches, recherche = tableau.update_checkboxes_from_hidden_columns(True, ["montant"])
 
-    assert coches == {"ids": [c for c in COLUMNS if c != "montant"]}
+    assert coches == {"ids": [c for c in colonnes if c != "montant"]}
     # La grille recréée à l'ouverture n'a pas de filtre rapide : le champ de
     # recherche est vidé pour rester cohérent avec elle.
     assert recherche == ""
-    assert "montant" in COLUMNS
+    assert "montant" in colonnes
 
 
 def test_aucune_preference_retombe_sur_le_defaut(tableau):
     """None = première visite (pas de préférence enregistrée), distinct de []
     qui est un choix explicite de tout afficher. La distinction a déjà causé
     une régression, elle doit survivre au changement de déclencheur."""
-    from src.utils.table import COLUMNS, get_default_hidden_columns
+    from src.datasets import ATTRIBUTIONS, colonnes_grille
+    from src.utils.table import get_default_hidden_columns
 
-    defaut = get_default_hidden_columns("tableau")
+    colonnes = colonnes_grille(ATTRIBUTIONS)
+    defaut = get_default_hidden_columns(ATTRIBUTIONS, "tableau")
 
     coches, _recherche = tableau.update_checkboxes_from_hidden_columns(True, None)
 
     assert defaut, "le défaut du Tableau masque des colonnes : sinon rien n'est testé"
-    assert coches == {"ids": [c for c in COLUMNS if c not in defaut]}
+    assert coches == {"ids": [c for c in colonnes if c not in defaut]}
 
 
 def test_liste_vide_affiche_toutes_les_colonnes(tableau):
-    from src.utils.table import COLUMNS
+    from src.datasets import ATTRIBUTIONS, colonnes_grille
 
     coches, _recherche = tableau.update_checkboxes_from_hidden_columns(True, [])
 
-    assert coches == {"ids": COLUMNS}
+    assert coches == {"ids": colonnes_grille(ATTRIBUTIONS)}
