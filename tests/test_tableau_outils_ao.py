@@ -124,6 +124,10 @@ def test_introduction_et_jsonld_par_jeu(tableau_mod):
     donnees = json.loads(jsonld)
     assert "appels d'offres" in donnees["description"].lower()
     assert donnees["distribution"][0]["contentUrl"] == APPELS_DOFFRES.url_csv_complet
+    assert donnees["sameAs"] == (
+        "https://www.data.gouv.fr/datasets/6a26929bee84b87c37602925"
+    )
+    assert donnees["temporalCoverage"] == "2024-01-01/.."
 
     intro, (jsonld,) = tableau_mod.update_introduction(ATTRIBUTIONS.persistence)
     assert "marchés attribués" in intro
@@ -184,3 +188,23 @@ def test_lien_filtrer_acheteur_ao():
     assert any("donnees=appels-doffres" in r["acheteur_nom"] for r in rows)
     rows, _, _ = fetch_grid_page(ATTRIBUTIONS, None, None, 0, 10, operateurs=False)
     assert not any("donnees=" in r.get("acheteur_nom", "") for r in rows)
+
+
+def test_uid_ao_sans_lien_de_fiche():
+    """Pas de page détail pour un AO : uid et id restent du texte brut."""
+    from src.utils.grid import fetch_grid_page
+
+    rows, _, _ = fetch_grid_page(APPELS_DOFFRES, None, None, 0, 10, operateurs=False)
+    assert rows
+    for r in rows:
+        assert "/attributions/" not in r.get("uid", "")
+        assert "/attributions/" not in r.get("id", "")
+        assert "<a" not in r.get("uid", "")
+
+
+def test_uid_attributions_garde_le_lien_de_fiche():
+    from src.utils.grid import fetch_grid_page
+
+    rows, _, _ = fetch_grid_page(ATTRIBUTIONS, None, None, 0, 10, operateurs=False)
+    assert rows
+    assert all('<a href = "/attributions/' in r["uid"] for r in rows)

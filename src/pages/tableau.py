@@ -207,6 +207,8 @@ def dataset_jsonld(jeu: JeuDeDonnees) -> str:
         identite = {
             "name": "Appels d'offres des marchés publics français (BOAMP, JOUE)",
             "description": "Avis d'appels d'offres publiés au BOAMP et au JOUE pour les marchés publics français.",
+            "sameAs": "https://www.data.gouv.fr/datasets/6a26929bee84b87c37602925",
+            "temporalCoverage": "2024-01-01/..",
             "keywords": [
                 "appels d'offres",
                 "marchés publics",
