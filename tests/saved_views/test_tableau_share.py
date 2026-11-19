@@ -126,7 +126,7 @@ def test_apply_saved_view_sets_active(monkeypatch, users_db_path):
     monkeypatch.setattr(tableau, "ctx", _Ctx)
     with patch.object(tableau, "current_user", _fake_user(uid)):
         out = tableau.apply_saved_view(
-            [1], [{"type": "saved-view-item", "index": view_id}]
+            [1], [{"type": "saved-view-item", "index": view_id}], None, True
         )
     # (filter_model, column_state, hidden, active-view)
     assert out[3] == {

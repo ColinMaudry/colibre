@@ -27,6 +27,7 @@ from src.datasets import (
     compteur,
     jeu_depuis_cle,
     jeu_depuis_persistence,
+    jeu_depuis_table_vues,
 )
 from src.db import query_marches
 from src.figures import (
@@ -1244,14 +1245,21 @@ def populate_saved_views_menu(_pathname, _refresh):
     Output("active-view", "data", allow_duplicate=True),
     Input({"type": "saved-view-item", "index": ALL}, "n_clicks"),
     State({"type": "saved-view-item", "index": ALL}, "id"),
+    State("tableau-hidden-columns", "data"),
+    State("tableau_grid", "persistence"),
     prevent_initial_call=True,
 )
-def apply_saved_view(n_clicks, ids):
+def apply_saved_view(n_clicks, ids, hidden_store, persistence):
     triggered = ctx.triggered_id
     if not triggered or not any(n_clicks):
         return no_update, no_update, no_update, no_update
     row = saved_views_db.get(triggered["index"], current_user.id)
     if not row:
+        return no_update, no_update, no_update, no_update
+    # Une vue d'un autre jeu que celui de la grille ne s'applique pas : ses
+    # filtres et ses colonnes ne correspondent pas aux columnDefs affichées.
+    jeu = jeu_depuis_table_vues(row["table_name"])
+    if jeu is not jeu_depuis_persistence(persistence):
         return no_update, no_update, no_update, no_update
     try:
         view = json.loads(row["query"])
@@ -1261,7 +1269,7 @@ def apply_saved_view(n_clicks, ids):
         # format (sans clé "ast") : dégradation propre, la vue se rappelle
         # sans filtre plutôt que de planter.
         ast = ast_from_dict(view.get("ast"))
-        filter_model = ast_to_filtermodel(ast, ATTRIBUTIONS.schema)
+        filter_model = ast_to_filtermodel(ast, jeu.schema)
         column_state = view.get("columnState") or []
     except (json.JSONDecodeError, TypeError, AttributeError):
         # Vue enregistrée avant la migration vers AG Grid (Task 10) : row["query"]
@@ -1283,7 +1291,12 @@ def apply_saved_view(n_clicks, ids):
         "token": row["token"],
         "url": saved_views_ui.build_view_url(row["name"], row["token"]),
     }
-    return filter_model, column_state, hidden_columns, active
+    return (
+        filter_model,
+        column_state,
+        store_avec_hidden_columns(hidden_store, jeu.cle, hidden_columns),
+        active,
+    )
 
 
 @callback(

@@ -49,7 +49,7 @@ def test_apply_saved_view_old_format_returns_no_update(monkeypatch, users_db_pat
 
     with patch.object(tableau, "current_user", _fake_user(uid)):
         filter_model, column_state, hidden_columns, active = tableau.apply_saved_view(
-            [1], [{"type": "saved-view-item", "index": view_id}]
+            [1], [{"type": "saved-view-item", "index": view_id}], None, True
         )
 
     assert filter_model is dash.no_update
@@ -78,7 +78,7 @@ def test_apply_saved_view_new_format_returns_view(monkeypatch, users_db_path):
     with patch.object(tableau, "current_user", _fake_user(uid)):
         filter_model, returned_column_state, hidden_columns, active = (
             tableau.apply_saved_view(
-                [1], [{"type": "saved-view-item", "index": view_id}]
+                [1], [{"type": "saved-view-item", "index": view_id}], None, True
             )
         )
 
@@ -88,7 +88,7 @@ def test_apply_saved_view_new_format_returns_view(monkeypatch, users_db_path):
     assert returned_column_state == column_state
     # tableau-hidden-columns doit être resynchronisé à partir du columnState
     # rappelé (revue finale #41, round 2) : seules les colonnes avec hide=True.
-    assert hidden_columns == ["acheteur_nom"]
+    assert hidden_columns == {"attributions": ["acheteur_nom"]}
     # active-view alimente le bloc de partage (token + URL courte).
     # token en tête depuis 108a214 : ?vue=<token>_<slug>
     assert active["token"] and f"vue={active['token']}" in active["url"]
@@ -119,10 +119,50 @@ def test_apply_saved_view_missing_ast_key_degrades_gracefully(
     with patch.object(tableau, "current_user", _fake_user(uid)):
         filter_model, returned_column_state, hidden_columns, _active = (
             tableau.apply_saved_view(
-                [1], [{"type": "saved-view-item", "index": view_id}]
+                [1], [{"type": "saved-view-item", "index": view_id}], None, True
             )
         )
 
     assert filter_model == {}
     assert returned_column_state == column_state
-    assert hidden_columns == []
+    assert hidden_columns == {"attributions": []}
+
+
+def _appliquer_vue_attributions(monkeypatch, store, persistence):
+    """Applique depuis « Mes vues » une vue des attributions masquant
+    acheteur_nom, avec le store et la persistence de grille donnés."""
+    saved_views_db.init_schema()
+    uid = _make_user()
+    ast = And([Condition("objet", "contains", "route")])
+    column_state = [{"colId": "acheteur_nom", "hide": True}]
+    query = json.dumps({"ast": ast_to_dict(ast), "columnState": column_state})
+    saved_views_db.upsert(uid, "tableau", "Vue attributions", query)
+    view_id = saved_views_db.list_views(uid, "tableau")[0]["id"]
+    _Ctx.triggered_id = {"type": "saved-view-item", "index": view_id}
+    monkeypatch.setattr(tableau, "ctx", _Ctx)
+    with patch.object(tableau, "current_user", _fake_user(uid)):
+        return tableau.apply_saved_view(
+            [1], [{"type": "saved-view-item", "index": view_id}], store, persistence
+        )
+
+
+def test_apply_saved_view_conserve_les_colonnes_des_autres_jeux(
+    monkeypatch, users_db_path
+):
+    store = {"attributions": ["montant"], "appels-doffres": ["statut"]}
+    _fm, _cs, hidden_columns, _active = _appliquer_vue_attributions(
+        monkeypatch, store, True
+    )
+    assert hidden_columns == {
+        "attributions": ["acheteur_nom"],
+        "appels-doffres": ["statut"],
+    }
+
+
+def test_apply_saved_view_dun_autre_jeu_sans_effet(monkeypatch, users_db_path):
+    """Vue des attributions alors que la grille affiche les appels d'offres :
+    ses filtres et colonnes ne correspondent pas à la grille."""
+    out = _appliquer_vue_attributions(
+        monkeypatch, {"appels-doffres": ["statut"]}, "appels-doffres"
+    )
+    assert all(v is dash.no_update for v in out)
