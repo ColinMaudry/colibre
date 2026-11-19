@@ -646,9 +646,7 @@ def _operateurs(filter_model, vue_resolution) -> bool:
     la vue ouverte par ?vue= (#97). L'abonnement est testé d'abord, pour
     éviter la lecture de la vue en base."""
     return current_user_has_subscription() or (
-        saved_views_resolve.vue_autorise_operateurs(
-            vue_resolution, filter_model, ATTRIBUTIONS
-        )
+        saved_views_resolve.vue_autorise_operateurs(vue_resolution, filter_model)
     )
 
 
@@ -912,7 +910,7 @@ def resolve_vue_from_url(search: str) -> dict | None:
     values = params.get("vue")
     if not values:
         return None
-    return saved_views_resolve.resolve_vue_param(values[0], ATTRIBUTIONS)
+    return saved_views_resolve.resolve_vue_param(values[0])
 
 
 _ORG_FILTER_PARAMS = ("acheteur_id", "titulaire_id")
@@ -1073,7 +1071,9 @@ def save_view(_n, name, filter_model, column_state):
     # indépendant de l'UI".
     ast = filtermodel_to_ast(filter_model, ATTRIBUTIONS.schema)
     query = json.dumps({"ast": ast_to_dict(ast), "columnState": column_state or []})
-    token = saved_views_db.upsert(current_user.id, "tableau", clean_name, query)
+    token = saved_views_db.upsert(
+        current_user.id, ATTRIBUTIONS.table_vues, clean_name, query
+    )
     active = {"token": token, "url": saved_views_ui.build_view_url(clean_name, token)}
     return (
         False,
@@ -1091,7 +1091,7 @@ def save_view(_n, name, filter_model, column_state):
 def populate_saved_views_menu(_pathname, _refresh):
     if not current_user_has_subscription():
         return []
-    views = saved_views_db.list_views(current_user.id, "tableau")
+    views = saved_views_db.list_views(current_user.id, ATTRIBUTIONS.table_vues)
     items = saved_views_ui.saved_views_items(views)
     header = dbc.DropdownMenuItem(
         "Gérer mes vues", href="/compte/vues", className="text-primary"
@@ -1157,7 +1157,7 @@ def apply_saved_view(n_clicks, ids):
 def populate_overwrite_select(is_open):
     if not is_open or not current_user_has_subscription():
         return []
-    views = saved_views_db.list_views(current_user.id, "tableau")
+    views = saved_views_db.list_views(current_user.id, ATTRIBUTIONS.table_vues)
     return [{"label": v["name"], "value": v["name"]} for v in views]
 
 

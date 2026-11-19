@@ -152,3 +152,21 @@ def test_backfill_assigns_tokens_to_null_rows(users_db_path):
         "SELECT token FROM saved_views WHERE name = 'Ancienne'"
     ).fetchone()
     assert row2["token"] == token_after_first
+
+
+def test_list_views_separees(users_db_path):
+    db.init_schema()
+    uid = _make_user()
+    db.upsert(uid, "tableau", "Vue A", "a")
+    db.upsert(uid, "tableau-appels-doffres", "Vue AO", "b")
+    assert [v["name"] for v in db.list_views(uid, "tableau")] == ["Vue A"]
+    assert [v["name"] for v in db.list_views(uid, "tableau-appels-doffres")] == [
+        "Vue AO"
+    ]
+
+
+def test_jeu_depuis_table_vues():
+    from src.datasets import APPELS_DOFFRES, ATTRIBUTIONS, jeu_depuis_table_vues
+
+    assert jeu_depuis_table_vues("tableau") is ATTRIBUTIONS
+    assert jeu_depuis_table_vues("tableau-appels-doffres") is APPELS_DOFFRES

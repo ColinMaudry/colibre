@@ -234,7 +234,7 @@ def register_filter_pills_callbacks(
 
         filter_model = _premier(filter_model)
         operateurs = current_user_has_subscription() or vue_autorise_operateurs(
-            vue_resolution, filter_model, jeu
+            vue_resolution, filter_model
         )
         return filter_pills(jeu, filter_model, context, operateurs)
 

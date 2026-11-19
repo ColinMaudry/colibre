@@ -128,6 +128,11 @@ def jeu_depuis_cle(valeur: str | None) -> JeuDeDonnees:
     return JEUX.get(valeur or "", ATTRIBUTIONS)
 
 
+def jeu_depuis_table_vues(table_name: str) -> JeuDeDonnees:
+    """Jeu d'une vue sauvegardée, d'après sa colonne `table_name`."""
+    return next(jeu for jeu in JEUX.values() if jeu.table_vues == table_name)
+
+
 def colonnes_grille(jeu: JeuDeDonnees) -> list[str]:
     """Colonnes de `jeu.schema` affichables dans les grilles, le sélecteur de
     colonnes et les pastilles : sans `jeu.colonnes_hors_grille`."""

@@ -1,13 +1,13 @@
 """Résolution publique d'une vue depuis le paramètre d'URL ?vue=<token>_<slug>.
 
 Fonction pure (aucune dépendance à Dash), testable directement : elle prend le
-paramètre brut et le jeu de données, renvoie un dict décrivant la vue à
+paramètre brut, lit le jeu de données dans la vue (`table_name`), renvoie un dict décrivant la vue à
 appliquer ou une erreur. Le slug est ignoré ; seul le jeton fait foi.
 """
 
 import json
-from typing import TYPE_CHECKING
 
+from src.datasets import jeu_depuis_table_vues
 from src.saved_views import db, ui
 from src.utils import logger
 from src.utils.query_ast import (
@@ -16,9 +16,6 @@ from src.utils.query_ast import (
     ast_to_filtermodel,
     filtermodel_to_ast,
 )
-
-if TYPE_CHECKING:
-    from src.datasets import JeuDeDonnees
 
 NOT_FOUND_MESSAGE = "Cette vue est introuvable ou a été supprimée."
 
@@ -32,16 +29,18 @@ def _error() -> dict:
         "token": None,
         "url": None,
         "error": NOT_FOUND_MESSAGE,
+        "donnees": None,
     }
 
 
-def resolve_vue_param(vue_param: str | None, jeu: "JeuDeDonnees") -> dict:
+def resolve_vue_param(vue_param: str | None) -> dict:
     token = ui.token_from_vue_param(vue_param)
     if not token:
         return _error()
     row = db.get_by_token(token)
     if row is None:
         return _error()
+    jeu = jeu_depuis_table_vues(row["table_name"])
     try:
         view = json.loads(row["query"])
         # AST canonique stocké par save_view (cf. spec vues sauvegardées).
@@ -65,6 +64,7 @@ def resolve_vue_param(vue_param: str | None, jeu: "JeuDeDonnees") -> dict:
         "token": row["token"],
         "url": ui.build_view_url(row["name"], row["token"]),
         "error": None,
+        "donnees": jeu.cle,
     }
 
 
@@ -81,13 +81,14 @@ def _forme_canonique(filter_model: dict | None, schema) -> dict:
 
 
 def vue_autorise_operateurs(
-    vue_resolution: dict | None, filter_model: dict | None, jeu: "JeuDeDonnees"
+    vue_resolution: dict | None, filter_model: dict | None
 ) -> bool:
     """Vrai si `filter_model` est exactement le filtre de la vue ouverte par
     ?vue= (#97) : ses opérateurs booléens s'appliquent alors sans abonnement.
 
     Seul le jeton de `vue_resolution` est lu ; la vue est relue en base, son
-    `filter_model` (venu du navigateur) n'est jamais utilisé."""
+    `filter_model` (venu du navigateur) n'est jamais utilisé ; le jeu de
+    données, donc le schéma de comparaison, est celui de la vue en base."""
     if not filter_model or not vue_resolution or not vue_resolution.get("found"):
         return False
     token = vue_resolution.get("token")
@@ -96,6 +97,7 @@ def vue_autorise_operateurs(
     row = db.get_by_token(token)
     if row is None:
         return False
+    jeu = jeu_depuis_table_vues(row["table_name"])
     try:
         ast = ast_from_dict(json.loads(row["query"]).get("ast"))
         vue = ast_to_filtermodel(ast, jeu.schema)

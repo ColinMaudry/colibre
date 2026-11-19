@@ -12,6 +12,7 @@ from dash import (
 )
 from flask_login import current_user
 
+from src.datasets import JEUX
 from src.pages._compte_shell import account_guard, account_shell
 from src.saved_views import db as saved_views_db
 from src.saved_views import ui as saved_views_ui
@@ -25,8 +26,17 @@ register_page(
 )
 
 
+def _views_list(user_id: int):
+    """Vues de l'utilisateur, tous jeux de données confondus."""
+    views = [
+        view
+        for jeu in JEUX.values()
+        for view in saved_views_db.list_views(user_id, jeu.table_vues)
+    ]
+    return saved_views_ui.views_table(views)
+
+
 def _content():
-    views = saved_views_db.list_views(current_user.id, "tableau")
     return html.Div(
         [
             html.H2("Mes vues"),
@@ -40,7 +50,7 @@ def _content():
                     " pour copier son adresse Web et la partager par mail ou par message, y compris avec une personne qui n'a pas de compte colibre.",
                 ]
             ),
-            html.Div(saved_views_ui.views_table(views), id="vues-list"),
+            html.Div(_views_list(current_user.id), id="vues-list"),
             dbc.Modal(
                 id="vue-rename-modal",
                 is_open=False,
@@ -77,8 +87,7 @@ def delete_view(n_clicks):
     if not ctx.triggered_id or not any(n_clicks):
         return no_update
     saved_views_db.delete(ctx.triggered_id["index"], current_user.id)
-    views = saved_views_db.list_views(current_user.id, "tableau")
-    return saved_views_ui.views_table(views)
+    return _views_list(current_user.id)
 
 
 @callback(
@@ -115,5 +124,4 @@ def rename_view(_n, _submit, view_id, new_name):
         saved_views_db.rename(int(view_id), current_user.id, clean)
     except Exception:
         return no_update
-    views = saved_views_db.list_views(current_user.id, "tableau")
-    return saved_views_ui.views_table(views)
+    return _views_list(current_user.id)

@@ -6,7 +6,7 @@ class _Row(dict):
 
 
 def _view(view_id, name, query, token="abc123"):
-    return _Row(id=view_id, name=name, query=query, token=token)
+    return _Row(id=view_id, name=name, query=query, token=token, table_name="tableau")
 
 
 def test_controls_disabled_for_non_subscriber():

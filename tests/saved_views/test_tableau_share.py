@@ -11,7 +11,6 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 import src.app  # noqa: F401  # instancie l'app → register_page()
 from src.auth import db as auth_db
-from src.datasets import ATTRIBUTIONS
 from src.pages import tableau
 from src.saved_views import db as saved_views_db
 from src.saved_views import resolve
@@ -210,7 +209,7 @@ def _vue_booleenne(monkeypatch, ast=None):
     ast = ast or And([Condition("objet", "contains", "test OU zzz")])
     query = json.dumps({"ast": ast_to_dict(ast), "columnState": []})
     token = saved_views_db.upsert(_make_user(), "tableau", "Ma vue", query)
-    return resolve.resolve_vue_param(token, ATTRIBUTIONS)
+    return resolve.resolve_vue_param(token)
 
 
 def test_get_rows_vue_non_abonne(monkeypatch, users_db_path):
