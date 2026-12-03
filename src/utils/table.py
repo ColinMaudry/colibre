@@ -178,7 +178,7 @@ def format_values(dff: pl.DataFrame) -> pl.DataFrame:
         expr = expr.cast(pl.String)
         return pl.concat_str(expr, pl.lit(" km"))
 
-    for col in ("montant", "montantEstime"):
+    for col in ("montant", "montantEstime", "montant_rationalise"):
         if col in dff.columns:
             dff = dff.with_columns(pl.col(col).pipe(format_montant).alias(col))
     if "titulaire_distance" in dff.columns:
