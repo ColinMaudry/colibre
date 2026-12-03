@@ -1099,7 +1099,7 @@ def make_column_picker(jeu: JeuDeDonnees, page: str):
                         "checkboxes": True,
                         "headerCheckbox": True,
                         "selectAll": "filtered",
-                        "enableClickSelection": True,
+                        "enableClickSelection": False,
                     },
                 },
                 getRowId="params.data.id",
