@@ -99,7 +99,17 @@ def add_links(jeu: JeuDeDonnees, dff: pl.DataFrame):
                         + 'alt="Voir dans le tableau" '
                         + 'style="height:14px;vertical-align:middle;" /></a>'
                     )
-                dff = dff.with_columns(detail_link.alias(col))
+                # Condition par ligne : pas de lien si l'identifiant est
+                # absent (null, ou chaîne vide après fill_null en amont).
+                dff = dff.with_columns(
+                    pl.when(
+                        pl.col("acheteur_id").is_not_null()
+                        & (pl.col("acheteur_id") != "")
+                    )
+                    .then(detail_link)
+                    .otherwise(pl.col(col))
+                    .alias(col)
+                )
             # Pas de page détail pour un appel d'offres : uid reste en texte
             # (la loupe `marche` mène à l'avis officiel, cf. _loupe).
             if col == "uid" and jeu is ATTRIBUTIONS:

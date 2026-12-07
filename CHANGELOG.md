@@ -1,3 +1,7 @@
+#### 3.4.0 (prochaine version)
+
+- ajout des données d'appels d'offres du BOAMP et du JOUE ([Tableau](https://colibre.fr/tableau?donnees=appels-doffres) et fiches acheteurs)
+
 ##### 3.3.2 (10 novembre 2026)
 
 - Les filtres sur les noms d'organismes (tableaux, API REST, connecteur IA) et la recherche
