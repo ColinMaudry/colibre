@@ -65,7 +65,7 @@ def add_links(jeu: JeuDeDonnees, dff: pl.DataFrame):
                 dff = dff.with_columns(
                     pl.when(
                         pl.Expr.or_(
-                            pl.col("titulaire_typeIdentifiant").is_null(),
+                            pl.col("titulaire_typeIdentifiant") == "",
                             pl.col("titulaire_typeIdentifiant") == "SIRET",
                         )
                     )
