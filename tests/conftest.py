@@ -202,9 +202,15 @@ def _cleanup_db_artifacts() -> None:
 # DuckDB at import time depuis DUCKDB_PATH). Garantit un parquet de test frais et
 # une base de test vierge (reconstruite à partir des données de test).
 pl.DataFrame(_TEST_DATA).write_parquet(_PARQUET_PATH)
-pl.DataFrame(_TEST_DATA_AO, schema_overrides=_TEST_DATA_AO_TYPES).write_parquet(
-    _AO_PARQUET_PATH
-)
+_ao_frame = pl.DataFrame(_TEST_DATA_AO, schema_overrides=_TEST_DATA_AO_TYPES)
+# `_load_ao_frame` (src/db.py) supprime `acheteur_id_source` à la lecture du
+# parquet des AO : la colonne doit y figurer, comme dans le parquet publié,
+# sans que les lignes de `_TEST_DATA_AO` aient à la porter.
+if "acheteur_id_source" not in _ao_frame.columns:
+    _ao_frame = _ao_frame.with_columns(
+        pl.lit(None, dtype=pl.String).alias("acheteur_id_source")
+    )
+_ao_frame.write_parquet(_AO_PARQUET_PATH)
 _cleanup_db_artifacts()
 
 
