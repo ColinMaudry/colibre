@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS saved_views (
     token       TEXT,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
+    alerte_frequence TEXT,
+    alerte_repere TEXT,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     UNIQUE (user_id, table_name, name)
 );
@@ -124,4 +126,35 @@ def delete(view_id: int, user_id: int) -> None:
     get_conn().execute(
         "DELETE FROM saved_views WHERE id = ? AND user_id = ?",
         (view_id, user_id),
+    )
+
+
+def set_alerte(
+    view_id: int, user_id: int, frequence: str | None, repere: str | None
+) -> None:
+    """Fréquence de l'alerte (`None` = désactivée) et repère : horodatage ISO
+    UTC des dernières données déjà couvertes par les alertes."""
+    get_conn().execute(
+        "UPDATE saved_views SET alerte_frequence = ?, alerte_repere = ? "
+        "WHERE id = ? AND user_id = ?",
+        (frequence, repere, view_id, user_id),
+    )
+
+
+def set_repere(view_id: int, repere: str) -> None:
+    get_conn().execute(
+        "UPDATE saved_views SET alerte_repere = ? WHERE id = ?", (repere, view_id)
+    )
+
+
+def list_alertes() -> list[sqlite3.Row]:
+    """Vues avec une alerte active, avec l'email de leur propriétaire."""
+    return (
+        get_conn()
+        .execute(
+            "SELECT v.*, u.email, u.email_verified FROM saved_views v "
+            "JOIN users u ON u.id = v.user_id "
+            "WHERE v.alerte_frequence IS NOT NULL ORDER BY v.id"
+        )
+        .fetchall()
     )

@@ -170,3 +170,49 @@ def test_jeu_depuis_table_vues():
 
     assert jeu_depuis_table_vues("tableau") is ATTRIBUTIONS
     assert jeu_depuis_table_vues("tableau-appels-doffres") is APPELS_DOFFRES
+
+
+def _vue_avec_alerte(uid, nom="V"):
+    db.upsert(uid, "tableau", nom, '{"ast": null}')
+    return db.list_views(uid, "tableau")[-1]["id"]
+
+
+def test_alerte_survit_a_l_ecrasement(users_db_path):
+    db.init_schema()
+    uid = _make_user()
+    view_id = _vue_avec_alerte(uid)
+    db.set_alerte(view_id, uid, "quotidienne", "2026-12-01T07:00:00+00:00")
+    db.upsert(uid, "tableau", "V", '{"ast": {"t": "and", "children": []}}')
+    row = db.get(view_id, uid)
+    assert row["alerte_frequence"] == "quotidienne"
+    assert row["alerte_repere"] == "2026-12-01T07:00:00+00:00"
+
+
+def test_set_alerte_ignore_vue_d_un_autre(users_db_path):
+    db.init_schema()
+    uid = _make_user()
+    autre = _make_user("autre@ex.fr")
+    view_id = _vue_avec_alerte(uid)
+    db.set_alerte(view_id, autre, "quotidienne", "2026-12-01T07:00:00+00:00")
+    assert db.get(view_id, uid)["alerte_frequence"] is None
+
+
+def test_set_repere(users_db_path):
+    db.init_schema()
+    uid = _make_user()
+    view_id = _vue_avec_alerte(uid)
+    db.set_alerte(view_id, uid, "hebdomadaire", "2026-12-01T07:00:00+00:00")
+    db.set_repere(view_id, "2026-12-02T07:00:00+00:00")
+    assert db.get(view_id, uid)["alerte_repere"] == "2026-12-02T07:00:00+00:00"
+
+
+def test_list_alertes_joint_email(users_db_path):
+    db.init_schema()
+    uid = _make_user("v@ex.fr")
+    _vue_avec_alerte(uid, "Sans alerte")
+    avec = _vue_avec_alerte(uid, "Avec alerte")
+    db.set_alerte(avec, uid, "quotidienne", None)
+    rows = db.list_alertes()
+    assert [r["id"] for r in rows] == [avec]
+    assert rows[0]["email"] == "v@ex.fr"
+    assert rows[0]["email_verified"] == 0

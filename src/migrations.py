@@ -166,6 +166,14 @@ _MIGRATIONS: list[tuple[str, str | Callable[[sqlite3.Connection], None]]] = [
         "updated_at TEXT NOT NULL)",
     ),
     ("0017_saved_views_plus_vers_guillemets", _migrer_vues_plus),
+    (
+        "0018_add_alerte_frequence_to_saved_views",
+        "ALTER TABLE saved_views ADD COLUMN alerte_frequence TEXT",
+    ),
+    (
+        "0019_add_alerte_repere_to_saved_views",
+        "ALTER TABLE saved_views ADD COLUMN alerte_repere TEXT",
+    ),
 ]
 
 

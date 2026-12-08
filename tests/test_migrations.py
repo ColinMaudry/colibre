@@ -73,3 +73,17 @@ def test_migration_0016_is_idempotent(users_db_path):
 
     apply_pending()
     apply_pending()  # ne doit pas lever
+
+
+def test_migrations_alertes_ajoutent_les_colonnes_aux_vues(users_db_path):
+    from src.migrations import apply_pending
+
+    apply_pending()
+
+    conn = sqlite3.connect(users_db_path)
+    try:
+        cols = [row[1] for row in conn.execute("PRAGMA table_info(saved_views)")]
+    finally:
+        conn.close()
+    assert "alerte_frequence" in cols
+    assert "alerte_repere" in cols
