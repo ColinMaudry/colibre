@@ -1245,6 +1245,55 @@ AG_GRID_LOCALE_FR = {
 }
 
 
+def _largeur_fixe_totale(
+    column_defs: list[dict], default_col_def: dict
+) -> "int | None":
+    """Largeur totale en pixels d'une grille en colonnes de largeurs fixes.
+
+    Somme des `width` des colonnes visibles, plus les 2 bordures de 1 px du
+    `.ag-root-wrapper` (thème Quartz). Renvoie None dès qu'une colonne a du
+    `flex` ou n'a pas de largeur explicite.
+    """
+    if "flex" in default_col_def or any("flex" in col_def for col_def in column_defs):
+        return None
+    total = 2  # bordure du .ag-root-wrapper : 1 px de chaque côté
+    for col_def in column_defs:
+        if col_def.get("hide"):
+            continue
+        width = col_def.get("width")
+        if not isinstance(width, (int, float)) or width <= 0:
+            return None
+        total += width
+    return total
+
+
+def _largeur_max_totale(column_defs: list[dict], default_col_def: dict) -> "int | None":
+    """Plafond de largeur d'une grille dont au moins une colonne est en `flex`.
+
+    Somme des bornes max des colonnes visibles — `maxWidth` d'une colonne
+    flex, `width` d'une colonne fixe — plus les 2 bordures de 1 px du
+    `.ag-root-wrapper`. Renvoie None si aucune colonne n'est en `flex`, ou si
+    une colonne peut s'étirer sans limite (`flex` sans `maxWidth`) ou n'a pas
+    de largeur bornée.
+    """
+    if "flex" not in default_col_def and not any(
+        "flex" in col_def for col_def in column_defs
+    ):
+        return None
+    total = 2  # bordure du .ag-root-wrapper : 1 px de chaque côté
+    for col_def in column_defs:
+        if col_def.get("hide"):
+            continue
+        if "flex" in col_def or "flex" in default_col_def:
+            max_ = col_def.get("maxWidth")
+        else:
+            max_ = col_def.get("width")
+        if not isinstance(max_, (int, float)) or max_ <= 0:
+            return None
+        total += max_
+    return total
+
+
 def client_grid(
     grid_id,
     column_defs,
@@ -1259,6 +1308,18 @@ def client_grid(
     Pendant de ag_grid(), réservée au modèle `infinite` de /tableau et des
     fiches. Le mode sombre suit via les variables --ag-* redéfinies sous
     [data-bs-theme="dark"] (style.css).
+
+    Largeur : 100 % du conteneur par défaut. Deux aménagements quand les
+    colonnes ont des largeurs explicites :
+
+    - toutes les colonnes en largeur fixe (aucun `flex`) : la grille vaut
+      exactement la somme des largeurs de ses colonnes et de ses bordures
+      (`width` en px, `max-width: 100 %`), sinon AG Grid laisserait un vide à
+      droite de la dernière colonne (cf. résultats de recherche) ;
+    - au moins une colonne en `flex` et toutes les colonnes bornées
+      (`maxWidth` ou `width`) : la grille prend toute la place disponible,
+      plafonnée à la somme des largeurs max (`max-width` en px) — au-delà,
+      les colonnes flex seraient à leur max et il resterait un vide à droite.
     """
     options = {
         "domLayout": "autoHeight",  # row model client-side : OK
@@ -1269,13 +1330,23 @@ def client_grid(
     if page_size:
         options |= {"pagination": True, "paginationPageSize": page_size}
     options |= dash_grid_options or {}
+    default_col_def = ag_grid_kwargs.get("defaultColDef") or {}
+    largeur_fixe = _largeur_fixe_totale(column_defs, default_col_def)
+    if largeur_fixe is not None:
+        style = {"width": f"{largeur_fixe}px", "maxWidth": "100%"}
+    else:
+        largeur_max = _largeur_max_totale(column_defs, default_col_def)
+        if largeur_max is not None:
+            style = {"width": "100%", "maxWidth": f"{largeur_max}px"}
+        else:
+            style = {"width": "100%"}
     return dag.AgGrid(
         id=grid_id,
         columnDefs=column_defs,
         rowData=row_data,
         dangerously_allow_code=True,  # rend le HTML <a> des cellules liens
         dashGridOptions=options,
-        style={"width": "100%"},
+        style=style,
         persistence=False,
         **ag_grid_kwargs,
     )

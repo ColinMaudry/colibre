@@ -529,6 +529,109 @@ def test_client_grid_passes_through_extra_ag_grid_kwargs():
     assert grid.getRowId == "params.data.uid"
 
 
+def test_client_grid_fixed_width_columns_shrink_to_content():
+    """Grille en largeurs fixes : width = somme des colonnes + 2 px de bordures
+    du .ag-root-wrapper, plafonnée à 100 % du conteneur (résultats de
+    recherche : sans ça, AG Grid laisserait un vide à droite de la dernière
+    colonne)."""
+    from src.figures import client_grid
+
+    grid = client_grid(
+        "ma_grille",
+        [{"field": "nom", "width": 290}, {"field": "dep", "width": 135}],
+        [],
+    )
+
+    assert grid.style == {"width": "427px", "maxWidth": "100%"}
+
+
+def test_client_grid_flex_column_keeps_full_width():
+    """Une colonne en `flex` s'étire pour remplir la grille : celle-ci garde
+    width 100 % (sélecteur de colonnes, tableau des sources, schéma des
+    champs)."""
+    from src.figures import client_grid
+
+    grid = client_grid("ma_grille", [{"field": "nom", "flex": 1, "width": 290}], [])
+    assert grid.style == {"width": "100%"}
+
+    grid = client_grid(
+        "ma_grille",
+        [{"field": "nom", "width": 290}],
+        [],
+        defaultColDef={"flex": 1},
+    )
+    assert grid.style == {"width": "100%"}
+
+
+def test_client_grid_flex_borne_plafondne_la_somme_des_max():
+    """Colonnes flex bornées par `maxWidth` : la grille prend toute la place
+    disponible (width 100 %) mais est plafonnée à la somme des largeurs max +
+    bordures — au-delà, les colonnes flex à leur max laisseraient un vide à
+    droite de la dernière colonne."""
+    from src.figures import client_grid
+
+    grid = client_grid(
+        "ma_grille",
+        [
+            {"field": "nom", "flex": 1, "minWidth": 290, "maxWidth": 580},
+            {"field": "dep", "width": 135},
+            {"field": "cachee", "flex": 1, "maxWidth": 999, "hide": True},
+        ],
+        [],
+    )
+
+    assert grid.style == {"width": "100%", "maxWidth": "717px"}  # 580 + 135 + 2
+
+
+def test_largeur_max_totale_none_si_flex_non_borne():
+    from src.figures import _largeur_max_totale
+
+    assert _largeur_max_totale([{"width": 290}], {}) is None  # pas de flex
+    # flex sans maxWidth : la colonne s'étire sans limite
+    assert _largeur_max_totale([{"flex": 1, "width": 290}], {}) is None
+    assert _largeur_max_totale([{"width": 290}], {"flex": 1}) is None
+    # colonne ni flex ni en largeur fixe : non bornée
+    assert (
+        _largeur_max_totale([{"flex": 1, "maxWidth": 580}, {"field": "x"}], {}) is None
+    )
+
+
+def test_client_grid_column_without_width_keeps_full_width():
+    """Une colonne sans largeur fixe explicite a un comportement par défaut
+    indéterminé côté AG Grid : on ne réduit pas la grille (grille admin)."""
+    from src.figures import client_grid
+
+    grid = client_grid(
+        "ma_grille", [{"field": "nom", "width": 290}, {"field": "autre"}], []
+    )
+
+    assert grid.style == {"width": "100%"}
+
+
+def test_client_grid_hidden_column_is_not_counted():
+    from src.figures import client_grid
+
+    grid = client_grid(
+        "ma_grille",
+        [
+            {"field": "nom", "width": 290},
+            {"field": "cachee", "width": 500, "hide": True},
+        ],
+        [],
+    )
+
+    assert grid.style == {"width": "292px", "maxWidth": "100%"}
+
+
+def test_largeur_fixe_totale_rejects_invalid_widths():
+    from src.figures import _largeur_fixe_totale
+
+    assert _largeur_fixe_totale([{"width": 0}], {}) is None
+    assert _largeur_fixe_totale([{"width": -5}], {}) is None
+    assert _largeur_fixe_totale([{"width": "290"}], {}) is None
+    assert _largeur_fixe_totale([], {}) == 2  # bordures seules
+
+
 # --- Ordre des cards de l'observatoire (issue #107) ---------------------------
 
 #: card_ids fixes attendus. `distance` est absent : la card n'est produite que

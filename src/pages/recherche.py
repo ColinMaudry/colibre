@@ -20,9 +20,9 @@ NAME = "Recherche"
 _STAT_STYLE = {"fontWeight": "bold", "color": "var(--primary-color-text)"}
 
 
-#: Largeurs fixes des colonnes de résultats, en pixels. La clé du nom est
-#: donnée sans préfixe : les grilles acheteurs et titulaires ont la même
-#: structure, seul le préfixe de la colonne du nom change.
+#: Largeurs des colonnes de résultats, en pixels. La clé du nom est donnée
+#: sans préfixe : les grilles acheteurs et titulaires ont la même structure,
+#: seul le préfixe de la colonne du nom change.
 _RESULT_COLUMN_WIDTHS = {
     "_nom": 290,
     "Département": 135,
@@ -30,9 +30,13 @@ _RESULT_COLUMN_WIDTHS = {
     "Appels d'offres": 140,
 }
 
+#: Facteur de la largeur max de la colonne de nom par rapport à sa largeur
+#: minimale : avec de la place disponible, elle s'étire jusqu'à min + 100 %.
+_FACTEUR_MAX_NOM = 2
+
 
 def _result_column_width(col: str) -> int | None:
-    """Largeur fixe d'une colonne de résultats, ou None si elle n'en a pas."""
+    """Largeur d'une colonne de résultats, ou None si elle n'en a pas."""
     for suffixe, largeur in _RESULT_COLUMN_WIDTHS.items():
         if col == suffixe or (suffixe.startswith("_") and col.endswith(suffixe)):
             return largeur
@@ -42,9 +46,12 @@ def _result_column_width(col: str) -> int | None:
 def _result_column_defs(dff: pl.DataFrame) -> list[dict]:
     """columnDefs des résultats de recherche (liens markdown, infobulle d'en-tête).
 
-    Les largeurs sont fixes (cf. `_RESULT_COLUMN_WIDTHS`) : `flex` est donc
-    absent du `defaultColDef` de la grille, sinon AG Grid étirerait les
-    colonnes pour occuper toute la largeur et ignorerait ces valeurs.
+    Les largeurs de `_RESULT_COLUMN_WIDTHS` sont des largeurs fixes, sauf celle
+    de la colonne de nom : c'est une largeur minimale, extensible jusqu'à
+    min + 100 % (`flex` borné par `maxWidth`, cf. `_FACTEUR_MAX_NOM`) quand la
+    grille a plus de place. `flex` reste absent du `defaultColDef` de la
+    grille, sinon AG Grid étirerait toutes les colonnes pour occuper toute
+    la largeur et ignorerait ces valeurs.
 
     Les identifiants `acheteur_id` / `titulaire_id` ne sont pas affichés
     (le nom porte les liens) mais restent dans les données de la grille.
@@ -63,7 +70,14 @@ def _result_column_defs(dff: pl.DataFrame) -> list[dict]:
         }
         largeur = _result_column_width(col)
         if largeur is not None:
-            col_def["width"] = largeur
+            if col.endswith("_nom"):
+                col_def |= {
+                    "flex": 1,
+                    "minWidth": largeur,
+                    "maxWidth": _FACTEUR_MAX_NOM * largeur,
+                }
+            else:
+                col_def["width"] = largeur
         if meta.get("description"):
             col_def["headerTooltip"] = meta["description"]
         defs.append(col_def)
