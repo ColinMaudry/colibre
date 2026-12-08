@@ -1,0 +1,23 @@
+{%- macro cellule(fragments) -%}
+{%- for f in fragments -%}
+{%- if f.url -%}<a href="{{ f.url }}" style="color:#1a56a8">{{ f.texte }}</a>{%- else -%}{{ f.texte }}{%- endif -%}
+{%- endfor -%}
+{%- endmacro -%}
+<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>{{ resume }} pour la vue {{ nom }}</title></head>
+<body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222;margin:0;padding:16px">
+<p>La vue <a href="{{ url_vue }}" style="color:#1a56a8">{{ nom }}</a> a détecté {{ resume }}.</p>
+{% for tableau in tableaux %}
+<h2 style="font-size:16px;margin:24px 0 8px">{{ tableau.titre }}</h2>
+<table style="border-collapse:collapse;width:100%">
+<tr>{% for entete in entetes %}<th style="text-align:left;border-bottom:2px solid #ccc;padding:4px 6px">{{ entete }}</th>{% endfor %}</tr>
+{% for ligne in tableau.lignes -%}
+<tr>{% for fragments in ligne %}<td style="border-bottom:1px solid #eee;padding:4px 6px;vertical-align:top">{{ cellule(fragments) }}</td>{% endfor %}</tr>
+{% endfor -%}
+</table>
+{% if tableau.tronque %}<p><a href="{{ url_vue }}" style="color:#1a56a8">Voir toutes les données de la vue {{ nom }}</a></p>{% endif %}
+{% endfor %}
+<p style="margin-top:32px;font-size:12px;color:#666">Vous recevez cet email car vous avez activé une alerte sur la vue {{ nom }}. <a href="{{ url_compte }}" style="color:#666">Gérer mes alertes</a></p>
+</body>
+</html>

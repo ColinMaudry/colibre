@@ -1,0 +1,22 @@
+{%- macro cellule(fragments) -%}
+{%- for f in fragments -%}
+{%- if f.url -%}[{{ f.texte | md }}]({{ f.url }}){%- else -%}{{ f.texte | md }}{%- endif -%}
+{%- endfor -%}
+{%- endmacro -%}
+La vue [{{ nom | md }}]({{ url_vue }}) a détecté {{ resume }}.
+{% for tableau in tableaux %}
+## {{ tableau.titre }}
+
+| {{ entetes | join(" | ") }} |
+|{% for entete in entetes %}---|{% endfor %}
+{% for ligne in tableau.lignes -%}
+|{% for fragments in ligne %} {{ cellule(fragments) }} |{% endfor %}
+{% endfor -%}
+{% if tableau.tronque %}
+[Voir toutes les données de la vue {{ nom | md }}]({{ url_vue }})
+{% endif %}
+{%- endfor %}
+
+---
+
+Vous recevez cet email car vous avez activé une alerte sur la vue {{ nom | md }}. [Gérer mes alertes]({{ url_compte }})
