@@ -173,6 +173,7 @@ def _load_ao_frame(parquet_path: str) -> pl.DataFrame:
     ligne, pour que les colonnes soient des chaînes, des nombres ou des
     `pl.Date`, comme dans les attributions."""
     lff = _scan_parquet(parquet_path)
+    lff = lff.drop("acheteur_id_source")
     lff = lff.sort(
         by=["datePublicationInitiale", "uid"], descending=True, nulls_last=True
     )

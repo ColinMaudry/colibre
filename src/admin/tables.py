@@ -16,7 +16,7 @@ class TableConfig:
     dropdowns: dict[str, list[str]]
     target_user_id: Callable[[dict], int | None]
     sort_by: str
-    join_user_email: bool = False
+    join_user_email: bool = True
     row_limit: int | None = None
 
 
@@ -62,11 +62,11 @@ TABLES: dict[str, TableConfig] = {
         dropdowns={"email_verified": ["0", "1"]},
         target_user_id=lambda row: row["id"],
         sort_by="updated_at",
+        join_user_email=False,
     ),
     "subscriptions": TableConfig(
         columns=[
             "id",
-            "user_id",
             "email",
             "frisbii_customer_handle",
             "frisbii_subscription_handle",
@@ -95,7 +95,6 @@ TABLES: dict[str, TableConfig] = {
     ),
     "subscriber_state": TableConfig(
         columns=[
-            "user_id",
             "email",
             "trial_ends_at",
             "votes_balance",
@@ -157,6 +156,10 @@ def _table_columns(table: str) -> list[str]:
 def _auto_config(table: str) -> TableConfig | None:
     """Config lecture seule d'une table non déclarée. None si rien à afficher."""
     columns = [col for col in _table_columns(table) if not _is_secret(col)]
+    if "user_id" in columns:
+        columns.remove("user_id")
+        columns = ["email"] + columns
+
     if not columns:
         return None
     sort_by = next((col for col in SORT_PREFERENCE if col in columns), columns[0])
@@ -184,7 +187,7 @@ def all_tables() -> dict[str, TableConfig]:
 
 def get_rows(table: str) -> list[dict]:
     cfg = all_tables()[table]
-    if cfg.join_user_email:
+    if cfg.join_user_email and "user_id" in cfg.columns:
         real_cols = [col for col in cfg.columns if col != "email"]
         cols_sql = ", ".join(f"{table}.{col}" for col in real_cols)
         query = (

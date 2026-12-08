@@ -26,8 +26,8 @@ _STAT_STYLE = {"fontWeight": "bold", "color": "var(--primary-color-text)"}
 _RESULT_COLUMN_WIDTHS = {
     "_nom": 290,
     "Département": 135,
-    "Attributions": 105,
-    "Appels d'offres": 120,
+    "Attributions": 115,
+    "Appels d'offres": 140,
 }
 
 
@@ -269,7 +269,7 @@ register_page(
 
 def layout(**_):
     return html.Div(
-        className="container",
+        className="container-fluid",
         children=[
             html.Div(
                 className="tagline",
@@ -353,6 +353,11 @@ def update_search_results(n_submit, n_clicks, query):
             else:
                 raise ValueError(f"{org_type} is not supported")
 
+            column_width = {
+                "acheteur": 7,
+                "titulaire": 5,
+            }
+
             # Search acheteurs and titulaires using the same function
             results = search_org(dff, query, org_type=org_type)
             count = results.height
@@ -373,7 +378,7 @@ def update_search_results(n_submit, n_clicks, query):
                             },
                         ),
                     ],
-                    md=6,
+                    md=column_width[org_type],
                 )
                 if count > 0
                 else html.P(f"Aucun {org_type} trouvé.")

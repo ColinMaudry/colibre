@@ -696,7 +696,7 @@ th[data-dash-column="marche"].dash-filter input {
 
 .ag-header-cell-text {
   font-family: "Akshar", sans-serif;
-  font-size: 18px;
+  font-size: 16px;
 }
 
 /* Lien "voir le marché" (loupe) : pas de soulignement, c'est une icône. */
