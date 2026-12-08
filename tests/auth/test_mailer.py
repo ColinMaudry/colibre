@@ -92,3 +92,15 @@ def test_send_email_change_email(fake_client):
     assert call["template_id"] == 11
     assert call["to"][0].email == "new@example.fr"
     assert "/auth/confirm-email-change?token=tok123" in call["params"]["link"]
+
+
+def test_send_html(fake_client):
+    mailer.send_html("a@b.c", "Objet", "<p>Corps</p>", "Corps")
+    call = fake_client.transactional_emails.calls[0]
+    assert call["subject"] == "Objet"
+    assert call["html_content"] == "<p>Corps</p>"
+    assert call["text_content"] == "Corps"
+    assert call["to"][0].email == "a@b.c"
+    assert call["sender"].email == "noreply@colibre"
+    assert "template_id" not in call
+    assert call["headers"] == {"X-Sib-Sandbox": "drop"}  # DEVELOPMENT=true en tests

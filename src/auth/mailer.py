@@ -44,7 +44,10 @@ def _suppress_send() -> bool:
     return DEVELOPMENT
 
 
-def _send_template(template_id: int, recipient: str, params: dict) -> None:
+def _send(recipient: str, description: str, **contenu) -> None:
+    """Envoie un email transactionnel Brevo ; `contenu` porte soit un template
+    (`template_id`, `params`), soit un corps (`subject`, `html_content`,
+    `text_content`). En sandbox, Brevo accepte l'envoi sans le délivrer."""
     assert _client is not None, "Mailer non initialisé (init_mailer() non appelé)"
     suppress = _suppress_send()
     if suppress:
@@ -54,25 +57,31 @@ def _send_template(template_id: int, recipient: str, params: dict) -> None:
             else "DEVELOPMENT=true"
         )
         logger.warning(
-            "Email en mode sandbox (%s) — non délivré à %s (template %s)",
+            "Email en mode sandbox (%s) — non délivré à %s (%s)",
             cause,
             recipient,
-            template_id,
+            description,
         )
     sandbox_headers = {"X-Sib-Sandbox": "drop"} if suppress else None
     try:
         _client.transactional_emails.send_transac_email(
-            template_id=template_id,
-            params=params,
             sender=_sender(),
             to=[SendTransacEmailRequestToItem(email=recipient)],
             headers=sandbox_headers,
+            **contenu,
         )
     except ApiError:
-        logger.exception(
-            "Échec d'envoi Brevo (template %s) à %s", template_id, recipient
-        )
+        logger.exception("Échec d'envoi Brevo (%s) à %s", description, recipient)
         raise
+
+
+def _send_template(template_id: int, recipient: str, params: dict) -> None:
+    _send(recipient, f"template {template_id}", template_id=template_id, params=params)
+
+
+def send_html(to: str, subject: str, html: str, text: str) -> None:
+    """Email composé localement : HTML et sa version texte, sans template Brevo."""
+    _send(to, subject, subject=subject, html_content=html, text_content=text)
 
 
 def send_verification_email(email: str, token: str) -> None:
