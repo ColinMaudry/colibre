@@ -156,3 +156,30 @@ systemctl stop colibre
 python -m src.backup restore backups/users-YYYYMMDDTHHMMSSZ.sqlite.gz.enc
 systemctl start colibre
 ```
+
+#### Alertes email des vues
+
+Le flow Prefect `colibre-alertes-vues` (`src/alertes/flow.py`) envoie chaque
+jour ouvré à 8 h (Europe/Paris) les alertes activées dans `/compte/vues`. Il
+tourne sur le workpool Process `colibre`, dont le worker vit sur le serveur de
+l'app et exécute le code de `/var/www/colibre` : un déploiement de l'app met
+donc le flow à jour, sans redémarrer le worker. Seule la production a un
+worker ; test.colibre.fr n'envoie pas d'alertes.
+
+Prefect est dans l'extra `alertes` (Python ≥ 3.11), installé par
+`pip install '.[alertes]'` dans `deploy.yaml` ; l'app web ne l'importe pas.
+Le `.env` doit définir `PREFECT_API_URL` et `PREFECT_API_AUTH_STRING`.
+
+Installation initiale (une fois, sur le serveur, en root) :
+
+```bash
+cp deploy/colibre-prefect-worker.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now colibre-prefect-worker
+cd /var/www/colibre && sudo -u colibre .venv/bin/python src/alertes/deployment.py
+```
+
+`deployment.py` crée le workpool `colibre` s'il manque, puis le déploiement
+(en local : `uv run --extra alertes src/alertes/deployment.py`). Un lancement
+manuel depuis l'interface Prefect accepte le paramètre `jour` (ex. un lundi,
+pour déclencher aussi les alertes hebdomadaires).

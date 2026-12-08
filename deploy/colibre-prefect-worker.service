@@ -1,0 +1,15 @@
+[Unit]
+Description=Worker Prefect du workpool colibre (alertes des vues)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=colibre
+WorkingDirectory=/var/www/colibre
+EnvironmentFile=/var/www/colibre/.env
+ExecStart=/var/www/colibre/.venv/bin/prefect worker start --pool colibre --type process
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

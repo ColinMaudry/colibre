@@ -38,7 +38,7 @@ jobs:
               git fetch --prune origin
               git reset --hard origin/${{ github.ref_name }}
               source .venv/bin/activate
-              pip install .
+              pip install '.[alertes]'
               deactivate
               chown -R ${{ vars.APP_NAME }}:www-data *
               systemctl start ${{ vars.APP_NAME }}

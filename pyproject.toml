@@ -34,6 +34,11 @@ dependencies = [
   "dash-ag-grid>=35.2.0",
 ]
 
+[project.optional-dependencies]
+# Flow Prefect des alertes de vues (src/alertes/flow.py, deployment.py) ;
+# l'app web ne l'importe pas.
+alertes = ["prefect>=3.9,<4; python_version >= '3.11'"]  # Prefect 3.9 exige Python 3.11
+
 [dependency-groups]
 dev = [
   "pytest",
