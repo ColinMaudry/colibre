@@ -64,6 +64,32 @@ def saved_views_items(views) -> list:
     ]
 
 
+# Fréquences d'alerte : (valeur stockée, libellé). « aucune » désactive.
+_FREQUENCES_ALERTE = [("quotidienne", "Quotidienne"), ("hebdomadaire", "Chaque lundi")]
+
+
+def _menu_alerte(view_id: int, frequence: str | None) -> dbc.DropdownMenu:
+    libelles = dict(_FREQUENCES_ALERTE)
+    choix = list(_FREQUENCES_ALERTE)
+    if frequence in libelles:
+        choix = [(v, lib) for v, lib in choix if v != frequence]
+        choix.append(("aucune", "Désactiver"))
+    return dbc.DropdownMenu(
+        label=f"🔔 {libelles[frequence]}" if frequence in libelles else "Alerte",
+        size="sm",
+        color="secondary",
+        toggle_class_name="btn-outline-secondary bg-transparent text-body",
+        children=[
+            dbc.DropdownMenuItem(
+                libelle,
+                id={"type": "vue-alerte", "index": view_id, "frequence": valeur},
+                n_clicks=0,
+            )
+            for valeur, libelle in choix
+        ],
+    )
+
+
 def _view_row(view) -> html.Div:
     view_id = view["id"]
     share_url = build_view_url(view["name"], view["token"])
@@ -102,6 +128,7 @@ def _view_row(view) -> html.Div:
                 ],
                 copied_children="✓ Copié",
             ),
+            _menu_alerte(view_id, view["alerte_frequence"]),
             dbc.Button(
                 "Renommer",
                 id={"type": "vue-rename-open", "index": view_id},

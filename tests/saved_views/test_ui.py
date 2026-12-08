@@ -5,8 +5,52 @@ class _Row(dict):
     """Imite un sqlite3.Row : accès par clé."""
 
 
-def _view(view_id, name, query, token="abc123"):
-    return _Row(id=view_id, name=name, query=query, token=token, table_name="tableau")
+def _view(view_id, name, query, token="abc123", alerte_frequence=None):
+    return _Row(
+        id=view_id,
+        name=name,
+        query=query,
+        token=token,
+        table_name="tableau",
+        alerte_frequence=alerte_frequence,
+    )
+
+
+def _menu_alerte(row):
+    import dash_bootstrap_components as dbc
+
+    return next(c for c in row.children if isinstance(c, dbc.DropdownMenu))
+
+
+def _choix(menu):
+    return [(item.children, item.id["frequence"]) for item in menu.children]
+
+
+def test_menu_alerte_sans_alerte():
+    menu = _menu_alerte(ui._view_row(_view(7, "V", "q")))
+    assert menu.label == "Alerte"
+    assert _choix(menu) == [
+        ("Quotidienne", "quotidienne"),
+        ("Chaque lundi", "hebdomadaire"),
+    ]
+    assert all(item.id["type"] == "vue-alerte" for item in menu.children)
+    assert all(item.id["index"] == 7 for item in menu.children)
+
+
+def test_menu_alerte_quotidienne():
+    menu = _menu_alerte(
+        ui._view_row(_view(7, "V", "q", alerte_frequence="quotidienne"))
+    )
+    assert menu.label == "🔔 Quotidienne"
+    assert _choix(menu) == [("Chaque lundi", "hebdomadaire"), ("Désactiver", "aucune")]
+
+
+def test_menu_alerte_hebdomadaire():
+    menu = _menu_alerte(
+        ui._view_row(_view(7, "V", "q", alerte_frequence="hebdomadaire"))
+    )
+    assert menu.label == "🔔 Chaque lundi"
+    assert _choix(menu) == [("Quotidienne", "quotidienne"), ("Désactiver", "aucune")]
 
 
 def test_controls_disabled_for_non_subscriber():

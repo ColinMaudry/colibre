@@ -12,6 +12,7 @@ from dash import (
 )
 from flask_login import current_user
 
+from src.alertes.activation import changer_alerte
 from src.datasets import JEUX
 from src.pages._compte_shell import account_guard, account_shell
 from src.saved_views import db as saved_views_db
@@ -51,6 +52,11 @@ def _content():
                 ]
             ),
             html.Div(_views_list(current_user.id), id="vues-list"),
+            html.P(
+                f"Les alertes sont envoyées à 8 h à {current_user.email} : "
+                "chaque jour ouvré, ou chaque lundi.",
+                className="text-muted small",
+            ),
             dbc.Modal(
                 id="vue-rename-modal",
                 is_open=False,
@@ -87,6 +93,23 @@ def delete_view(n_clicks):
     if not ctx.triggered_id or not any(n_clicks):
         return no_update
     saved_views_db.delete(ctx.triggered_id["index"], current_user.id)
+    return _views_list(current_user.id)
+
+
+@callback(
+    Output("vues-list", "children", allow_duplicate=True),
+    Input({"type": "vue-alerte", "index": ALL, "frequence": ALL}, "n_clicks"),
+    prevent_initial_call=True,
+)
+def choisir_alerte(n_clicks):
+    if not ctx.triggered_id or not any(n_clicks):
+        return no_update
+    frequence = ctx.triggered_id["frequence"]
+    changer_alerte(
+        ctx.triggered_id["index"],
+        current_user.id,
+        None if frequence == "aucune" else frequence,
+    )
     return _views_list(current_user.id)
 
 
