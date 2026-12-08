@@ -67,7 +67,8 @@ TABLES: dict[str, TableConfig] = {
     "subscriptions": TableConfig(
         columns=[
             "id",
-            "email",
+            "user_id",
+            "user_email",
             "frisbii_customer_handle",
             "frisbii_subscription_handle",
             "plan",
@@ -95,7 +96,8 @@ TABLES: dict[str, TableConfig] = {
     ),
     "subscriber_state": TableConfig(
         columns=[
-            "email",
+            "user_id",
+            "user_email",
             "trial_ends_at",
             "votes_balance",
             "votes_last_credited_at",
@@ -156,9 +158,9 @@ def _table_columns(table: str) -> list[str]:
 def _auto_config(table: str) -> TableConfig | None:
     """Config lecture seule d'une table non déclarée. None si rien à afficher."""
     columns = [col for col in _table_columns(table) if not _is_secret(col)]
+
     if "user_id" in columns:
-        columns.remove("user_id")
-        columns = ["email"] + columns
+        columns.insert(columns.index("user_id") - 1, "user_email")
 
     if not columns:
         return None
@@ -172,6 +174,7 @@ def _auto_config(table: str) -> TableConfig | None:
         target_user_id=lambda row: row.get("user_id"),
         sort_by=sort_by,
         row_limit=AUTO_ROW_LIMIT,
+        join_user_email=True,
     )
 
 
@@ -188,10 +191,10 @@ def all_tables() -> dict[str, TableConfig]:
 def get_rows(table: str) -> list[dict]:
     cfg = all_tables()[table]
     if cfg.join_user_email and "user_id" in cfg.columns:
-        real_cols = [col for col in cfg.columns if col != "email"]
+        real_cols = [col for col in cfg.columns if col != "user_email"]
         cols_sql = ", ".join(f"{table}.{col}" for col in real_cols)
         query = (
-            f"SELECT {cols_sql}, users.email AS email FROM {table} "
+            f"SELECT {cols_sql}, users.email AS user_email FROM {table} "
             f"LEFT JOIN users ON users.id = {table}.user_id "
             f"ORDER BY {table}.{cfg.sort_by} DESC"
         )

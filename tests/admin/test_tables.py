@@ -26,7 +26,7 @@ def test_get_rows_subscriptions_includes_user_email(users_db_path):
 
     rows = tables.get_rows("subscriptions")
 
-    assert rows[0]["email"] == "a@ex.fr"
+    assert rows[0]["user_email"] == "a@ex.fr"
 
 
 def test_get_rows_subscriber_state_includes_user_email(users_db_path):
@@ -40,7 +40,7 @@ def test_get_rows_subscriber_state_includes_user_email(users_db_path):
 
     rows = tables.get_rows("subscriber_state")
 
-    assert rows[0]["email"] == "a@ex.fr"
+    assert rows[0]["user_email"] == "a@ex.fr"
 
 
 def test_set_cell_rejects_unknown_table(users_db_path):
