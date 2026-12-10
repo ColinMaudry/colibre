@@ -149,6 +149,15 @@ L'abonnement est souscrit auprès de la société Colmo dont le SIRET est 989393
 Les présentes conditions régissent l'abonnement. L'utilisation du site est par ailleurs régie par les [conditions d'utilisation](/projet/mentions-legales#conditions-utilisation).
 """
         ),
+        html.H4("Un abonnement individuel"),
+        dcc.Markdown(
+            """
+L'abonnement est individuel et non cessible. L'utilisation des identifiants de connexion ainsi que les jetons de connexion IA (MCP) est réservée à la personne titulaire de l'abonnement.
+
+Par conséquent, la cession ou revente de l'accès à l'abonnement est interdite et est susceptible d'entraîner la résiliation immédiate de l'abonnement.
+
+"""
+        ),
         html.H4("Tarifs"),
         dcc.Markdown(
             """

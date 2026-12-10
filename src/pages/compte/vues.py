@@ -54,7 +54,7 @@ def _content():
             html.Div(_views_list(current_user.id), id="vues-list"),
             html.P(
                 f"Les alertes sont envoyées à 8 h à {current_user.email} : "
-                "chaque jour ouvré, ou chaque lundi.",
+                "chaque jour de la semaine, ou chaque lundi.",
                 className="text-muted small",
             ),
             dbc.Modal(
