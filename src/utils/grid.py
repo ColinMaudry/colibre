@@ -32,7 +32,44 @@ def _cached_unique_count(table: str, where_sql: str, params: tuple) -> int:
     return count_unique_marches(_JEUX_PAR_TABLE[table], where_sql, params)
 
 
-def fetch_grid_page(
+def _filtre_courant(
+    jeu: JeuDeDonnees,
+    filter_model,
+    base_where_sql: str = "TRUE",
+    base_params: tuple = (),
+    *,
+    operateurs: bool,
+) -> tuple[str, list]:
+    """(where_sql, params) du filtre courant, combiné au scope de base."""
+    ast = filtermodel_to_ast(filter_model, jeu.schema)
+    filter_sql, filter_params = ast_to_sql(ast, jeu.schema, operateurs=operateurs)
+    where_sql = f"({base_where_sql}) AND ({filter_sql})"
+    params = [*base_params, *filter_params]
+    return where_sql, params
+
+
+def fetch_grid_counts(
+    jeu: JeuDeDonnees,
+    filter_model,
+    base_where_sql: str = "TRUE",
+    base_params: tuple = (),
+    *,
+    operateurs: bool,
+) -> tuple[int, int]:
+    """Renvoie (total_count, total_unique_count) pour le filtre courant.
+
+    Séparé de fetch_grid_rows : sur le tableau, le count est affiché une fois
+    la page rendue (callback dédié), pas dans la réponse getRows.
+    """
+    where_sql, params = _filtre_courant(
+        jeu, filter_model, base_where_sql, base_params, operateurs=operateurs
+    )
+    total = _cached_count(jeu.table, where_sql, tuple(params))
+    total_unique = _cached_unique_count(jeu.table, where_sql, tuple(params))
+    return total, total_unique
+
+
+def fetch_grid_rows(
     jeu: JeuDeDonnees,
     filter_model,
     sort_model,
@@ -42,21 +79,16 @@ def fetch_grid_page(
     base_params: tuple = (),
     *,
     operateurs: bool,
-) -> tuple[list[dict], int, int]:
-    """Renvoie (row_data, total_count, total_unique_count) pour un bloc [start_row, end_row).
+) -> list[dict]:
+    """Renvoie les lignes du bloc [start_row, end_row), sans les totaux.
 
     Toutes les colonnes de `jeu.schema` sont lues, `colonnes_hors_grille`
     comprises : la loupe en a besoin (ex. `urlAvis`).
     """
-    ast = filtermodel_to_ast(filter_model, jeu.schema)
-    filter_sql, filter_params = ast_to_sql(ast, jeu.schema, operateurs=operateurs)
-    where_sql = f"({base_where_sql}) AND ({filter_sql})"
-    params = [*base_params, *filter_params]
-
+    where_sql, params = _filtre_courant(
+        jeu, filter_model, base_where_sql, base_params, operateurs=operateurs
+    )
     order_by = sort_model_to_sql(sort_model, jeu.schema) or None
-    total = _cached_count(jeu.table, where_sql, tuple(params))
-    total_unique = _cached_unique_count(jeu.table, where_sql, tuple(params))
-
     limit = max(0, end_row - start_row)
     page = query_marches(
         jeu,
@@ -76,6 +108,38 @@ def fetch_grid_page(
         row["marche"] = (
             f'{row["marche"]}<div class="marche-row-number">{start_row + i + 1}</div>'
         )
+    return rows
+
+
+def fetch_grid_page(
+    jeu: JeuDeDonnees,
+    filter_model,
+    sort_model,
+    start_row: int,
+    end_row: int,
+    base_where_sql: str = "TRUE",
+    base_params: tuple = (),
+    *,
+    operateurs: bool,
+) -> tuple[list[dict], int, int]:
+    """Renvoie (row_data, total_count, total_unique_count) pour un bloc [start_row, end_row).
+
+    Composé de fetch_grid_rows + fetch_grid_counts : utilisé par les grilles
+    d'entité, où page et totaux restent dans la même réponse getRows.
+    """
+    rows = fetch_grid_rows(
+        jeu,
+        filter_model,
+        sort_model,
+        start_row,
+        end_row,
+        base_where_sql,
+        base_params,
+        operateurs=operateurs,
+    )
+    total, total_unique = fetch_grid_counts(
+        jeu, filter_model, base_where_sql, base_params, operateurs=operateurs
+    )
     return rows, total, total_unique
 
 

@@ -51,7 +51,12 @@ from src.utils import get_data_update_timestamp, logger
 from src.utils.cache import cache
 from src.utils.filter_pills import JeuDepuis, register_filter_pills_callbacks
 from src.utils.frontend import EXCEL_MAX_ROWS, get_button_properties
-from src.utils.grid import apply_persisted_layout, fetch_grid_page, grid_column_defs
+from src.utils.grid import (
+    apply_persisted_layout,
+    fetch_grid_counts,
+    fetch_grid_rows,
+    grid_column_defs,
+)
 from src.utils.query_ast import (
     ast_from_dict,
     ast_to_dict,
@@ -401,6 +406,8 @@ def _layout(a_un_abonnement: bool, jeu: JeuDeDonnees) -> list:
         dcc.Store(id="tableau-table"),
         dcc.Store(id="tableau-total"),
         dcc.Store(id="tableau-total-unique"),
+        # Puits de sortie du clientside_callback qui applique setRowCount.
+        dcc.Store(id="tableau-rowcount"),
         dcc.Store(id="active-view"),
         dcc.Store(id="vue-resolution"),
         # Filtre d'organisme (?acheteur_id=/?titulaire_id=) résolu depuis l'URL
@@ -736,8 +743,6 @@ def _operateurs(filter_model, vue_resolution) -> bool:
 
 @callback(
     Output("tableau_grid", "getRowsResponse"),
-    Output("tableau-total", "data"),
-    Output("tableau-total-unique", "data"),
     Input("tableau_grid", "getRowsRequest"),
     State("vue-resolution", "data"),
     # Le jeu de la grille fait foi : les lignes demandées correspondent aux
@@ -747,10 +752,10 @@ def _operateurs(filter_model, vue_resolution) -> bool:
 )
 def get_rows_tableau(request, vue_resolution, persistence):
     if request is None:
-        return no_update, no_update, no_update
+        return no_update
     filter_model = request.get("filterModel") or None
     sort_model = request.get("sortModel") or None
-    rows, total, total_unique = fetch_grid_page(
+    rows = fetch_grid_rows(
         jeu_depuis_persistence(persistence),
         filter_model,
         sort_model,
@@ -758,7 +763,54 @@ def get_rows_tableau(request, vue_resolution, persistence):
         request.get("endRow", 100),
         operateurs=_operateurs(filter_model, vue_resolution),
     )
-    return {"rowData": rows, "rowCount": total}, total, total_unique
+    # rowCount volontairement absent de la réponse : le COUNT(*) sur ~2M lignes
+    # est le requêtage le plus lent d'un filtre texte ; il est calculé à part
+    # (maj_totaux_tableau) puis appliqué à la grille via setRowCount côté
+    # client — l'utilisateur voit les lignes ~1 s avant le total.
+    return {"rowData": rows}
+
+
+@callback(
+    Output("tableau-total", "data"),
+    Output("tableau-total-unique", "data"),
+    Input("tableau_grid", "getRowsRequest"),
+    State("vue-resolution", "data"),
+    State("tableau_grid", "persistence"),
+    prevent_initial_call=True,
+)
+def maj_totaux_tableau(request, vue_resolution, persistence):
+    """Totaux du filtre courant, calculés hors du chemin de la page.
+
+    Mémoïsés (_cached_count/_cached_unique_count) : les blocs suivants du
+    défilement infini ne relancent pas le scan.
+    """
+    if request is None:
+        return no_update, no_update
+    filter_model = request.get("filterModel") or None
+    total, total_unique = fetch_grid_counts(
+        jeu_depuis_persistence(persistence),
+        filter_model,
+        operateurs=_operateurs(filter_model, vue_resolution),
+    )
+    return total, total_unique
+
+
+clientside_callback(
+    """
+    function(total) {
+        if (total == null) return window.dash_clientside.no_update;
+        dash_ag_grid.getApiAsync("tableau_grid").then(function(api) {
+            if (api && !(api.isDestroyed && api.isDestroyed())) {
+                api.setRowCount(total);
+            }
+        });
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("tableau-rowcount", "data"),
+    Input("tableau-total", "data"),
+    prevent_initial_call=True,
+)
 
 
 @callback(

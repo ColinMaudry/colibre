@@ -218,14 +218,18 @@ def test_get_rows_vue_non_abonne(monkeypatch, users_db_path):
     res = _vue_booleenne(monkeypatch)
     req = {"filterModel": res["filter_model"], "startRow": 0, "endRow": 100}
 
-    rows, total, _ = tableau.get_rows_tableau(req, res, True)
-    assert rows["rowCount"] == 1 and total == 1
+    # La réponse de page ne contient plus le count (différé) : il est
+    # recalculé par maj_totaux_tableau et appliqué ensuite via setRowCount.
+    resp = tableau.get_rows_tableau(req, res, True)
+    assert resp["rowData"] and "rowCount" not in resp
+    total, _ = tableau.maj_totaux_tableau(req, res, True)
+    assert total == 1
 
     modifie = {"objet": {**res["filter_model"]["objet"], "filter": "test OU zzzz"}}
-    _, total, _ = tableau.get_rows_tableau({**req, "filterModel": modifie}, res, True)
+    total, _ = tableau.maj_totaux_tableau({**req, "filterModel": modifie}, res, True)
     assert total == 0
 
-    _, total, _ = tableau.get_rows_tableau(req, None, True)
+    total, _ = tableau.maj_totaux_tableau(req, None, True)
     assert total == 0
 
 

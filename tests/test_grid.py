@@ -9,7 +9,9 @@ from src.utils.grid import (
     _cached_count,
     apply_persisted_layout,
     export_dataframe,
+    fetch_grid_counts,
     fetch_grid_page,
+    fetch_grid_rows,
     grid_column_defs,
 )
 from src.utils.table import postprocess_page
@@ -70,6 +72,22 @@ def test_fetch_grid_page_returns_rows_and_count():
     if rows:
         # postprocess_page ajoute une colonne 'marche' avec un lien
         assert "marche" in rows[0]
+
+
+def test_fetch_grid_rows_returns_only_rows():
+    # La page est renvoyée seule (sans count) : le count est différé dans
+    # fetch_grid_counts, appliqué ensuite côté client via setRowCount.
+    rows = fetch_grid_rows(ATTRIBUTIONS, None, None, 0, 20, operateurs=False)
+    assert isinstance(rows, list)
+    assert rows and "marche" in rows[0]
+
+
+def test_fetch_grid_counts_returns_totals():
+    total, total_unique = fetch_grid_counts(ATTRIBUTIONS, None, operateurs=False)
+    assert isinstance(total, int) and total >= 1
+    assert 0 < total_unique <= total
+    fm = {"objet": {"filterType": "text", "type": "contains", "filter": "zzzzzznope"}}
+    assert fetch_grid_counts(ATTRIBUTIONS, fm, operateurs=False) == (0, 0)
 
 
 def test_fetch_grid_page_filter_reduces_count():
