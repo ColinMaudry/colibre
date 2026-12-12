@@ -1,6 +1,9 @@
-#### 3.4.0 (prochaine version)
+#### 3.4.0
 
-- ajout des données d'appels d'offres du BOAMP et du JOUE ([Tableau](https://colibre.fr/tableau?donnees=appels-doffres) et fiches acheteurs)
+- ajout des données d'appels d'offres ([Tableau](https://colibre.fr/tableau?donnees=appels-doffres) et fiches acheteurs)
+- ajout d'une fonctionnalité d'alerte quotidienne ou hebdomadaire lors de la détection de nouveaux marchés dans une vue enregistrée (réservé aux abonné·es)
+- meilleurs performances des filtres dans la vue Tableau
+- mise à jour de DuckDB (1.5 => 2.0)
 
 ##### 3.3.2 (10 novembre 2026)
 
