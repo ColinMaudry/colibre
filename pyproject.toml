@@ -2,7 +2,8 @@
 name = "colibre"
 description = "Interface d'exploration et d'analyse des marchés publics français."
 version = "3.3.2"
-requires-python = ">= 3.10"
+# DuckDB 2.x exige Python >= 3.11 (la prod tourne en 3.11.2).
+requires-python = ">= 3.11"
 authors = [{ name = "Colin Maudry", email = "colin@colmo.tech" }]
 dependencies = [
   "dash[compress]==4.4.1",
@@ -17,7 +18,7 @@ dependencies = [
   "unidecode",
   "dash-leaflet",
   "dash-extensions",
-  "duckdb",
+  "duckdb>=2.0.1,<2.1",       # 2.0.x : .pl() retiré de execute(), voir #154
   "flask-caching",
   "pyarrow>=23.0.1",
   "flask-login",

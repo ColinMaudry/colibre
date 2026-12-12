@@ -189,7 +189,8 @@ def build_org_frame(org_type: str) -> pl.DataFrame:
     sans_tirets = f"replace({concat}, '-', ' ')"
     recherche = f"lower({normalize_text_sql(sans_tirets)})"
     sql = f'SELECT *, {recherche} AS "{COLONNE_RECHERCHE}" FROM ({org_sql})'
-    return get_cursor().execute(sql).pl()
+    # DuckDB 2.0 : .pl() n'existe plus sur execute() -> API relation (sql).
+    return get_cursor().sql(sql).pl()
 
 
 DF_ACHETEURS = build_org_frame("acheteur")

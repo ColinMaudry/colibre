@@ -51,10 +51,15 @@ def configure_connection(conn: duckdb.DuckDBPyConnection) -> None:
         conn.execute(f"SET memory_limit = '{memory_limit}'")
 
     if not threads or not memory_limit:
-        actuel_threads = conn.execute("SELECT current_setting('threads')").fetchone()[0]
+        # DuckDB 2.0 : un résultat non entièrement consommé (fetchone) bloque
+        # toute opération suivante sur la même connexion (ex. sql() dans
+        # load_schema) -> on consomme tout avec fetchall().
+        actuel_threads = conn.execute("SELECT current_setting('threads')").fetchall()[
+            0
+        ][0]
         actuel_memoire = conn.execute(
             "SELECT current_setting('memory_limit')"
-        ).fetchone()[0]
+        ).fetchall()[0][0]
         logger.warning(
             "DuckDB non borné (DUCKDB_THREADS / DUCKDB_MEMORY_LIMIT) : ce processus "
             f"utilisera jusqu'à {actuel_threads} threads et {actuel_memoire}. "
@@ -220,7 +225,8 @@ def load_schema(c: duckdb.DuckDBPyConnection, table: str) -> pl.Schema:
     sans ces colonnes, `EXCLUDE` d'une colonne absente lèverait une erreur à
     l'import et ferait tomber tout le site, pas seulement les filtres Objet.
     """
-    full = c.execute(f"SELECT * FROM {table} LIMIT 0").pl().schema
+    # DuckDB 2.0 : .pl() n'existe plus sur execute() -> API relation (sql).
+    full = c.sql(f"SELECT * FROM {table} LIMIT 0").pl().schema
     return pl.Schema({n: t for n, t in full.items() if n not in _TECHNICAL_COLUMNS})
 
 
@@ -395,7 +401,8 @@ def query_marches(
 
     logger.debug("query_marches: " + sql.replace("?", "{}").format(*params))
 
-    return get_cursor().execute(sql, list(params)).pl()
+    # DuckDB 2.0 : .pl() n'existe plus sur execute() -> API relation (sql).
+    return get_cursor().sql(sql, params=list(params)).pl()
 
 
 def count_marches(
@@ -404,8 +411,10 @@ def count_marches(
     """Retourne le nombre de lignes correspondant à where_sql."""
     sql = f"SELECT COUNT(*) FROM {jeu.table} WHERE {where_sql}"
     logger.debug("count_marches: " + sql.replace("?", "{}").format(*params))
-    result = get_cursor().execute(sql, list(params)).fetchone()
-    return int(result[0]) if result else 0
+    # DuckDB 2.0 : un résultat non entièrement consommé bloque la connexion
+    # (ResourceInUseException au prochain sql()/execute()) -> fetchall().
+    rows = get_cursor().execute(sql, list(params)).fetchall()
+    return int(rows[0][0]) if rows else 0
 
 
 def count_unique_marches(
@@ -415,8 +424,9 @@ def count_unique_marches(
     correspondant à where_sql (cf. `jeu.sql_compte_unique`)."""
     sql = f"SELECT {jeu.sql_compte_unique} FROM {jeu.table} WHERE {where_sql}"
     logger.debug("count_unique_marches: " + sql.replace("?", "{}").format(*params))
-    result = get_cursor().execute(sql, list(params)).fetchone()
-    return int(result[0]) if result else 0
+    # DuckDB 2.0 : fetchall() pour consommer tout le résultat (cf. count_marches).
+    rows = get_cursor().execute(sql, list(params)).fetchall()
+    return int(rows[0][0]) if rows else 0
 
 
 def aggregate_marches(
@@ -453,7 +463,8 @@ def aggregate_marches(
 
     logger.debug("aggregate_marches: " + sql.replace("?", "{}").format(*params))
 
-    return get_cursor().execute(sql, list(params)).pl()
+    # DuckDB 2.0 : .pl() n'existe plus sur execute() -> API relation (sql).
+    return get_cursor().sql(sql, params=list(params)).pl()
 
 
 def count_aggregate(
@@ -476,7 +487,8 @@ def count_aggregate(
     if having:
         inner += f" HAVING {having}"
 
-    result = (
-        get_cursor().execute(f"SELECT COUNT(*) FROM ({inner})", list(params)).fetchone()
+    # DuckDB 2.0 : fetchall() pour consommer tout le résultat (cf. count_marches).
+    rows = (
+        get_cursor().execute(f"SELECT COUNT(*) FROM ({inner})", list(params)).fetchall()
     )
-    return int(result[0]) if result else 0
+    return int(rows[0][0]) if rows else 0

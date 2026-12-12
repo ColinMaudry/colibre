@@ -72,9 +72,10 @@ def est_due(frequence: str, jour: date) -> bool:
 
 def repere_actuel(jeu: JeuDeDonnees) -> str | None:
     """Horodatage d'ingestion le plus récent du jeu, en ISO UTC."""
+    # DuckDB 2.0 : .pl() n'existe plus sur execute() -> API relation (sql).
     valeur = (
         db.get_cursor()
-        .execute(
+        .sql(
             "SELECT max(greatest(ajoute_le, modification_ajoutee_le)) AS r "
             f"FROM {jeu.table}"
         )
@@ -108,7 +109,8 @@ def _lignes(jeu: JeuDeDonnees, where: str, params: list) -> pl.DataFrame:
         selection = ", ".join(f'"{c}"' for c in colonnes)
         source = f"SELECT {selection} FROM {jeu.table} WHERE {where}"
     sql = f"SELECT * FROM ({source}) ORDER BY {jeu.tri_defaut} LIMIT {LIMITE_LIGNES}"
-    return db.get_cursor().execute(sql, params).pl()
+    # DuckDB 2.0 : .pl() n'existe plus sur execute() -> API relation (sql).
+    return db.get_cursor().sql(sql, params=params).pl()
 
 
 def _selection(jeu: JeuDeDonnees, where: str, params: list) -> Selection:
