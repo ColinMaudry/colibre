@@ -1,7 +1,7 @@
 [project]
 name = "colibre"
 description = "Interface d'exploration et d'analyse des marchés publics français."
-version = "3.3.2"
+version = "3.4.0"
 # DuckDB 2.x exige Python >= 3.11 (la prod tourne en 3.11.2).
 requires-python = ">= 3.11"
 authors = [{ name = "Colin Maudry", email = "colin@colmo.tech" }]
@@ -18,7 +18,7 @@ dependencies = [
   "unidecode",
   "dash-leaflet",
   "dash-extensions",
-  "duckdb>=2.0.1,<2.1",       # 2.0.x : .pl() retiré de execute(), voir #154
+  "duckdb>=2.0.1,<2.1",        # 2.0.x : .pl() retiré de execute(), voir #154
   "flask-caching",
   "pyarrow>=23.0.1",
   "flask-login",
@@ -38,7 +38,9 @@ dependencies = [
 [project.optional-dependencies]
 # Flow Prefect des alertes de vues (src/alertes/flow.py, deployment.py) ;
 # l'app web ne l'importe pas.
-alertes = ["prefect>=3.9,<4; python_version >= '3.11'"]  # Prefect 3.9 exige Python 3.11
+alertes = [
+  "prefect>=3.9,<4; python_version >= '3.11'",
+] # Prefect 3.9 exige Python 3.11
 
 [dependency-groups]
 dev = [
