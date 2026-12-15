@@ -1,4 +1,5 @@
 import io
+from datetime import datetime, timezone
 
 import openpyxl
 import polars as pl
@@ -52,3 +53,27 @@ def test_write_styled_excel_custom_worksheet_name():
     buf.seek(0)
     wb = openpyxl.load_workbook(buf)
     assert "2025" in wb.sheetnames
+
+
+def test_write_styled_excel_colonne_datetime_avec_timezone():
+    """Régression : xlsxwriter refuse les datetime tz-aware sauf avec
+    `remove_timezone: True` (src/utils/table.py). Les vraies données DuckDB
+    (TIMESTAMPTZ) arrivent en Datetime(tz="UTC") chez polars : sans l'option,
+    l'export Excel plante. Ce test échoue (TypeError xlsxwriter) sans le fix.
+    """
+    df = pl.DataFrame(
+        {
+            "objet": ["marché A"],
+            "dateNotification": pl.Series(
+                [datetime(2026, 12, 7, 15, 25, 1, tzinfo=timezone.utc)],
+                dtype=pl.Datetime("us", "UTC"),
+            ),
+        }
+    )
+    buf = io.BytesIO()
+    write_styled_excel(df, buf)
+    buf.seek(0)
+    wb = openpyxl.load_workbook(buf)
+    cell = wb.active.cell(row=2, column=2)
+    assert isinstance(cell.value, datetime)
+    assert (cell.value.year, cell.value.month, cell.value.day) == (2026, 12, 7)
