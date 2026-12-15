@@ -484,7 +484,7 @@ def test_section_visible_avec_entetes_sans_factures(monkeypatch):
     assert "Aucune facture pour le moment." in text
     assert "/subscriptions/factures/zip" in text
     # bouton ZIP désactivé quand il n'y a aucune facture
-    assert "disabled=True" in text
+    assert "btn btn-outline-secondary btn-sm disabled" in text
 
 
 def test_section_utilise_le_style_epure_des_vues(monkeypatch):
@@ -532,7 +532,7 @@ def test_section_affiche_les_factures(monkeypatch):
     assert "/subscriptions/factures/inv-12/pdf" in text
     # bouton ZIP actif (pas désactivé)
     assert "/subscriptions/factures/zip" in text
-    assert "disabled=True" not in text
+    assert "btn btn-outline-secondary btn-sm disabled" not in text
 
 
 def test_section_facture_sans_pdf_affiche_tiret(monkeypatch):
@@ -585,3 +585,50 @@ def test_section_liens_telechargement_target_blank(monkeypatch):
     assert "/subscriptions/factures/inv-40/pdf" in text
     assert "/subscriptions/factures/zip" in text
     assert text.count("target='_blank'") >= 2
+
+
+def _liens_factures(node, out):
+    if hasattr(node, "to_plotly_json"):
+        node = node.to_plotly_json()
+    if isinstance(node, dict):
+        props = node.get("props", {})
+        if str(props.get("href", "")).startswith("/subscriptions/factures"):
+            out.append((node.get("type"), props.get("target"), props.get("href")))
+        for v in props.values():
+            _liens_factures(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            _liens_factures(v, out)
+
+
+def test_section_liens_sont_de_vrais_a_avec_target(monkeypatch):
+    """Les liens de téléchargement doivent être de vrais html.A (type "A")
+    avec target="_blank" dans le JSON envoyé au front. Un dbc.Button peut perdre
+    target au rendu React (selon le bundle servi) : le routeur Dash intercepte
+    alors le clic sur la route Flask interne et affiche son 404."""
+    from src.pages.compte import abonnement as compte_abonnement
+    from src.subscriptions import client as frisbii_client
+
+    monkeypatch.setattr(
+        frisbii_client,
+        "list_invoices",
+        lambda cust: [
+            {
+                "handle": "inv-40",
+                "created": "2026-12-07T15:25:01+00:00",
+                "amount_ex_vat": 5000,
+                "state": "settled",
+                "download_url": "https://pdf.test/inv-40",
+            }
+        ],
+    )
+    section = compte_abonnement._invoices_section(1)
+    liens = []
+    _liens_factures(section, liens)
+    assert {href for _, _, href in liens} == {
+        "/subscriptions/factures/zip",
+        "/subscriptions/factures/inv-40/pdf",
+    }
+    for typ, target, href in liens:
+        assert typ == "A", f"{href} rendu comme {typ}, pas comme un vrai <a>"
+        assert target == "_blank", f"{href} sans target=_blank"

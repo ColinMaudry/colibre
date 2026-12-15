@@ -411,16 +411,17 @@ def _invoices_section(user_id: int):
         invoices = None
 
     has_invoices = bool(invoices)
-    zip_btn = dbc.Button(
+    # Vrai html.A (pas dbc.Button) : le renderer natif Dash pose target sur le
+    # <a> DOM quoi qu'il arrive ; un dbc.Button peut perdre target au rendu React
+    # selon le bundle servi, et le routeur Dash intercepte alors le clic sur
+    # cette route Flask interne (404 clientside).
+    zip_btn = html.A(
         "Télécharger les 12 dernières factures (ZIP)",
         href="/subscriptions/factures/zip",
-        color="secondary",
-        outline=True,
-        size="sm",
-        disabled=not has_invoices,
-        # target="_blank" : sans ça, le routeur clientside de Dash intercepte le
-        # premier clic sur cette route Flask interne et affiche son 404.
+        className="btn btn-outline-secondary btn-sm"
+        + ("" if has_invoices else " disabled"),
         target="_blank",
+        **({} if has_invoices else {"aria-disabled": "true", "tabIndex": -1}),
     )
     header = html.Div(
         [html.H3("Mes factures", className="mb-0"), zip_btn],
@@ -454,12 +455,10 @@ def _invoices_section(user_id: int):
 
 def _invoice_row(inv) -> html.Div:
     if inv.get("download_url"):
-        action = dbc.Button(
+        action = html.A(
             "Télécharger",
             href=f"/subscriptions/factures/{inv['handle']}/pdf",
-            color="link",
-            size="sm",
-            # target="_blank" : voir zip_btn (route Flask interne, sinon 404 Dash).
+            className="btn btn-link btn-sm",
             target="_blank",
         )
     else:
