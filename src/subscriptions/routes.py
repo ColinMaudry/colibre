@@ -1,6 +1,8 @@
+import io
 import os
+import zipfile
 
-from flask import Blueprint, redirect, request
+from flask import Blueprint, Response, redirect, request
 from flask_login import current_user, login_required
 
 from src.auth import db as auth_db
@@ -191,6 +193,75 @@ def reactivate():
         return redirect("/compte/abonnement?error=frisbii")
     db.set_reactivated(row["id"], sub.get("next_period_start"))
     return redirect("/compte/abonnement?reactivation=ok")
+
+
+@subscriptions_bp.route("/subscriptions/factures/<handle>/pdf")
+@login_required
+def invoice_pdf(handle: str):
+    """Proxy le PDF d'une facture Frisbii, réservé au propriétaire du customer.
+
+    `download_url` exige l'auth Basic de la clé privée : jamais de redirect
+    vers Frisbii. L'appartenance est vérifiée via `invoice["customer"]`
+    (404 aussi bien pour une facture inexistante que pour une facture
+    d'un autre utilisateur, pour ne pas fuiter l'existence d'un handle).
+    """
+    cust = handles.customer_handle(current_user.id)
+    try:
+        invoice = client.get_invoice(handle)
+    except client.FrisbiiError as exc:
+        if exc.status_code == 404:
+            return "Facture introuvable", 404
+        logger.exception("Frisbii : lecture de la facture %s impossible", handle)
+        return "Facture indisponible", 502
+    if invoice.get("customer") != cust:
+        return "Facture introuvable", 404
+    try:
+        pdf, filename = client.download_invoice_pdf(invoice["download_url"])
+    except client.FrisbiiError:
+        logger.exception("Frisbii : téléchargement du PDF de %s", handle)
+        return "Facture indisponible", 502
+    return Response(
+        pdf,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@subscriptions_bp.route("/subscriptions/factures/zip")
+@login_required
+def invoices_zip():
+    """ZIP des 12 dernières factures téléchargeables du customer connecté.
+
+    Les factures sans `download_url` (ex. annulées) sont sautées ; si un
+    téléchargement individuel échoue, le fichier est sauté et le ZIP
+    contient le reste.
+    """
+    cust = handles.customer_handle(current_user.id)
+    try:
+        invoices = client.list_invoices(cust)
+    except client.FrisbiiError:
+        logger.exception("Frisbii : liste des factures de %s impossible", cust)
+        return "Factures indisponibles", 502
+    downloadable = [inv for inv in invoices if inv.get("download_url")][:12]
+    if not downloadable:
+        return "Aucune facture à télécharger", 404
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        for inv in downloadable:
+            try:
+                pdf, filename = client.download_invoice_pdf(inv["download_url"])
+            except client.FrisbiiError:
+                logger.warning(
+                    "ZIP factures : PDF de %s sauté (échec téléchargement)",
+                    inv.get("handle"),
+                )
+                continue
+            zf.writestr(filename, pdf)
+    return Response(
+        buffer.getvalue(),
+        mimetype="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="factures_colibre.zip"'},
+    )
 
 
 @subscriptions_bp.route("/frisbii/webhook", methods=["POST"])

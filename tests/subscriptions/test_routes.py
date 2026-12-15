@@ -450,3 +450,132 @@ def test_update_api_error_redirects(logged_in_client, monkeypatch):
 def test_update_requires_login(sub_app):
     resp = sub_app.test_client().post("/subscriptions/update", data={"plan": "simple"})
     assert resp.status_code in (302, 401)
+
+
+def _facture(handle, with_pdf=True, created="2026-12-07T15:25:01+00:00", customer=None):
+    inv = {
+        "handle": handle,
+        "customer": customer or "colibre_dev-1",
+        "state": "settled",
+        "created": created,
+        "amount_ex_vat": 5000,
+        "currency": "EUR",
+    }
+    if with_pdf:
+        inv["download_url"] = f"https://pdf.test/{handle}"
+    return inv
+
+
+def test_invoice_pdf_ok(logged_in_client, monkeypatch):
+    client, uid = logged_in_client
+    from src.subscriptions import handles
+
+    cust = handles.customer_handle(uid)
+    monkeypatch.setattr(
+        frisbii_client,
+        "get_invoice",
+        lambda h: _facture(h, customer=cust),
+    )
+    monkeypatch.setattr(
+        frisbii_client,
+        "download_invoice_pdf",
+        lambda url: (b"%PDF-fake", "IN-2026-00001.pdf"),
+    )
+    resp = client.get("/subscriptions/factures/inv-1/pdf")
+    assert resp.status_code == 200
+    assert resp.content_type == "application/pdf"
+    assert resp.data == b"%PDF-fake"
+    assert "IN-2026-00001.pdf" in resp.headers["Content-Disposition"]
+
+
+def test_invoice_pdf_autre_customer_404(logged_in_client, monkeypatch):
+    client, uid = logged_in_client
+    monkeypatch.setattr(
+        frisbii_client,
+        "get_invoice",
+        lambda h: _facture(h, customer="colibre_dev-999"),
+    )
+    called = []
+
+    def download(url):
+        called.append(url)
+        return (b"%PDF", "x.pdf")
+
+    monkeypatch.setattr(frisbii_client, "download_invoice_pdf", download)
+    resp = client.get("/subscriptions/factures/inv-1/pdf")
+    assert resp.status_code == 404
+    assert called == []
+
+
+def test_invoice_pdf_inconnu_404(logged_in_client, monkeypatch):
+    client, uid = logged_in_client
+
+    def boom(handle):
+        raise frisbii_client.FrisbiiError(404, "Invoice not found")
+
+    monkeypatch.setattr(frisbii_client, "get_invoice", boom)
+    resp = client.get("/subscriptions/factures/inv-999/pdf")
+    assert resp.status_code == 404
+
+
+def test_invoice_pdf_sans_login_redirect(sub_app):
+    resp = sub_app.test_client().get("/subscriptions/factures/inv-1/pdf")
+    assert resp.status_code in (302, 401)
+
+
+def test_zip_contient_les_12_dernieres_telechargeables(logged_in_client, monkeypatch):
+    import io
+    import zipfile
+
+    client, uid = logged_in_client
+    factures = [_facture(f"inv-{i}", with_pdf=(i not in (3, 7))) for i in range(1, 15)]
+    monkeypatch.setattr(frisbii_client, "list_invoices", lambda cust: factures)
+
+    def download(url):
+        handle = url.rsplit("/", 1)[-1]
+        return (b"%PDF-" + handle.encode(), f"IN-2026-{handle}.pdf")
+
+    monkeypatch.setattr(frisbii_client, "download_invoice_pdf", download)
+    resp = client.get("/subscriptions/factures/zip")
+    assert resp.status_code == 200
+    assert resp.content_type == "application/zip"
+    assert "factures_colibre.zip" in resp.headers["Content-Disposition"]
+    with zipfile.ZipFile(io.BytesIO(resp.data)) as zf:
+        names = zf.namelist()
+    assert len(names) == 12
+    assert all(n.startswith("IN-2026-inv-") and n.endswith(".pdf") for n in names)
+    # les 2 factures sans PDF (inv-3, inv-7) sont exclues
+    assert not any("inv-3" in n or "inv-7" in n for n in names)
+
+
+def test_zip_saute_un_pdf_en_echec(logged_in_client, monkeypatch):
+    import io
+    import zipfile
+
+    client, uid = logged_in_client
+    factures = [_facture(f"inv-{i}") for i in range(1, 4)]
+    monkeypatch.setattr(frisbii_client, "list_invoices", lambda cust: factures)
+
+    def download(url):
+        if url.endswith("inv-2"):
+            raise frisbii_client.FrisbiiError(500, "boom")
+        handle = url.rsplit("/", 1)[-1]
+        return (b"%PDF-" + handle.encode(), f"{handle}.pdf")
+
+    monkeypatch.setattr(frisbii_client, "download_invoice_pdf", download)
+    resp = client.get("/subscriptions/factures/zip")
+    assert resp.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(resp.data)) as zf:
+        assert sorted(zf.namelist()) == ["inv-1.pdf", "inv-3.pdf"]
+
+
+def test_zip_aucune_facture_404(logged_in_client, monkeypatch):
+    client, uid = logged_in_client
+    monkeypatch.setattr(frisbii_client, "list_invoices", lambda cust: [])
+    resp = client.get("/subscriptions/factures/zip")
+    assert resp.status_code == 404
+
+
+def test_zip_sans_login_redirect(sub_app):
+    resp = sub_app.test_client().get("/subscriptions/factures/zip")
+    assert resp.status_code in (302, 401)
