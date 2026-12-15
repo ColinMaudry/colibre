@@ -204,3 +204,128 @@ def test_change_subscription_immediate_timing(fake_httpx):
     fake_httpx["queue"].append(fake_httpx["Response"](200, {"handle": "abo-1-2"}))
     client.change_subscription("abo-1-2", "plan_simple", timing="immediate")
     assert fake_httpx["calls"][0]["json"]["timing"] == "immediate"
+
+
+def _invoice(handle, created, **extra):
+    inv = {
+        "handle": handle,
+        "customer": "colibre-1",
+        "state": "settled",
+        "created": created,
+        "amount_ex_vat": 5000,
+        "currency": "EUR",
+        "download_url": f"https://pdf.test/{handle}",
+    }
+    inv.update(extra)
+    return inv
+
+
+def test_list_invoices_appelle_l_api_avec_customer_et_from(fake_httpx):
+    content = [_invoice("inv-2", "2026-12-07T15:25:01+00:00")]
+    fake_httpx["queue"].append(
+        fake_httpx["Response"](
+            200, {"content": content, "count": 1, "range": "created"}
+        )
+    )
+    result = client.list_invoices("colibre-1")
+    call = fake_httpx["calls"][0]
+    assert call["method"] == "GET"
+    assert call["url"] == "https://api.test/v1/list/invoice"
+    assert call["params"] == {
+        "customer": "colibre-1",
+        "from": "2020-01-01",
+        "size": 100,
+    }
+    assert call["timeout"] == 5.0
+    assert result == content
+
+
+def test_list_invoices_pagine_au_dela_de_100(fake_httpx):
+    page1 = [
+        _invoice(f"inv-{i}", f"2026-12-{i:02d}T10:00:00+00:00") for i in range(1, 101)
+    ]
+    page2 = [
+        _invoice(f"inv-{i}", f"2026-10-{i - 100:02d}T10:00:00+00:00")
+        for i in range(101, 151)
+    ]
+    fake_httpx["queue"].append(
+        fake_httpx["Response"](
+            200, {"content": page1, "count": 150, "range": "created"}
+        )
+    )
+    fake_httpx["queue"].append(
+        fake_httpx["Response"](
+            200, {"content": page2, "count": 150, "range": "created"}
+        )
+    )
+    result = client.list_invoices("colibre-1")
+    assert len(fake_httpx["calls"]) == 2
+    assert fake_httpx["calls"][1]["params"]["to"] == page1[-1]["created"]
+    assert len(result) == 150
+
+
+def test_list_invoices_customer_inconnu_retourne_liste_vide(fake_httpx):
+    fake_httpx["queue"].append(
+        fake_httpx["Response"](200, {"content": [], "count": 0, "range": "created"})
+    )
+    assert client.list_invoices("colibre-999") == []
+    assert len(fake_httpx["calls"]) == 1
+
+
+def test_get_invoice(fake_httpx):
+    fake_httpx["queue"].append(
+        fake_httpx["Response"](200, {"handle": "inv-40", "customer": "colibre-1"})
+    )
+    result = client.get_invoice("inv-40")
+    assert result["handle"] == "inv-40"
+    call = fake_httpx["calls"][0]
+    assert call["method"] == "GET"
+    assert call["url"] == "https://api.test/v1/invoice/inv-40"
+
+
+def test_get_invoice_404_leve_frisbii_error(fake_httpx):
+    fake_httpx["queue"].append(
+        fake_httpx["Response"](404, {"error": "Invoice not found"})
+    )
+    with pytest.raises(client.FrisbiiError) as exc_info:
+        client.get_invoice("inv-999999")
+    assert exc_info.value.status_code == 404
+
+
+def test_download_invoice_pdf_retourne_bytes_et_filename(fake_httpx):
+    class PdfResponse:
+        status_code = 200
+        content = b"%PDF-1.4 fake"
+        headers = {"content-disposition": 'attachment; filename="IN-2026-00041.pdf"'}
+        text = ""
+
+        def json(self):
+            raise AssertionError("le PDF ne se parse pas en JSON")
+
+    fake_httpx["queue"].append(PdfResponse())
+    data, filename = client.download_invoice_pdf("https://pdf.test/inv-40")
+    call = fake_httpx["calls"][0]
+    assert call["method"] == "GET"
+    assert call["url"] == "https://pdf.test/inv-40"
+    assert call["auth"] == ("priv_test", "")
+    assert data == b"%PDF-1.4 fake"
+    assert filename == "IN-2026-00041.pdf"
+
+
+def test_download_invoice_pdf_sans_content_disposition_utilise_fallback(fake_httpx):
+    class PdfResponse:
+        status_code = 200
+        content = b"%PDF-1.4 fake"
+        headers = {}
+        text = ""
+
+    fake_httpx["queue"].append(PdfResponse())
+    _, filename = client.download_invoice_pdf("https://pdf.test/inv-40")
+    assert filename == "facture.pdf"
+
+
+def test_download_invoice_pdf_erreur_leve_frisbii_error(fake_httpx):
+    fake_httpx["queue"].append(fake_httpx["Response"](500, {"error": "boom"}))
+    with pytest.raises(client.FrisbiiError) as exc_info:
+        client.download_invoice_pdf("https://pdf.test/inv-40")
+    assert exc_info.value.status_code == 500

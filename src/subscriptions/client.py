@@ -1,4 +1,5 @@
 import os
+import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
@@ -36,6 +37,7 @@ def _call(
     json: dict | None = None,
     base_url: str | None = None,
     params: dict | None = None,
+    timeout: float | None = None,
 ) -> dict:
     try:
         resp = httpx.request(
@@ -44,7 +46,7 @@ def _call(
             auth=(_api_key(), ""),
             json=json,
             params=params,
-            timeout=_TIMEOUT,
+            timeout=timeout or _TIMEOUT,
         )
     except httpx.RequestError as exc:
         raise FrisbiiError(0, str(exc)) from exc
@@ -153,3 +155,53 @@ def change_subscription(
         f"/v1/subscription/{sub_handle}",
         json={"timing": timing, "plan": plan_handle},
     )
+
+
+# Timeout dédié à la liste des factures : elle est appelée à chaque chargement
+# de /compte/abonnement, une panne Frisbii ne doit pas bloquer la page 15 s.
+_LIST_TIMEOUT = 5.0
+
+
+def list_invoices(customer_handle: str) -> list[dict]:
+    """Toutes les factures d'un customer, de la plus récente à la plus ancienne.
+
+    L'API renvoie la liste déjà triée par `created` décroissant (`range:
+    "created"`). `size` est plafonné à 100 : on pagine en déplaçant `to` sur le
+    `created` du dernier élément reçu. Un customer inconnu ou sans facture
+    renvoie HTTP 200 avec `count: 0` (pas un 404).
+    """
+    invoices: list[dict] = []
+    params: dict = {"customer": customer_handle, "from": "2020-01-01", "size": 100}
+    while True:
+        data = _call("GET", "/v1/list/invoice", params=params, timeout=_LIST_TIMEOUT)
+        content = data.get("content", [])
+        invoices.extend(content)
+        if not content or len(invoices) >= data.get("count", 0):
+            break
+        params = {**params, "to": content[-1]["created"]}
+    return invoices
+
+
+def get_invoice(handle: str) -> dict:
+    return _call("GET", f"/v1/invoice/{handle}")
+
+
+def download_invoice_pdf(download_url: str) -> tuple[bytes, str]:
+    """Télécharge le PDF d'une facture via son `download_url` (auth Basic requise).
+
+    Renvoie (contenu PDF, nom de fichier) : le nom vient du
+    `content-disposition` de Frisbii (`IN-2026-00041.pdf`), fallback
+    `facture.pdf`.
+    """
+    try:
+        resp = httpx.request(
+            "GET", download_url, auth=(_api_key(), ""), timeout=_TIMEOUT
+        )
+    except httpx.RequestError as exc:
+        raise FrisbiiError(0, str(exc)) from exc
+    if resp.status_code >= 400:
+        raise FrisbiiError(resp.status_code, resp.text)
+    disposition = resp.headers.get("content-disposition", "")
+    match = re.search(r'filename="?([^";]+)"?', disposition)
+    filename = match.group(1) if match else "facture.pdf"
+    return resp.content, filename
