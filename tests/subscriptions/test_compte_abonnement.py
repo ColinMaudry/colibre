@@ -565,3 +565,23 @@ def test_section_exception_inattendue_message_discret(monkeypatch):
     text = _layout(monkeypatch, invoices_exc=ValueError("boom"))
     assert "Les factures ne sont pas disponibles pour le moment." in text
     assert "Abonnement" in text
+
+
+def test_section_liens_telechargement_target_blank(monkeypatch):
+    """Les liens de téléchargement (PDF, ZIP) doivent avoir target="_blank" :
+    sinon le routeur clientside de Dash intercepte le premier clic sur ces
+    routes Flask internes et affiche son 404 (le vrai GET ne part qu'après
+    F5)."""
+    invoices = [
+        {
+            "handle": "inv-40",
+            "created": "2026-12-07T15:25:01.403+00:00",
+            "amount_ex_vat": 5000,
+            "state": "settled",
+            "download_url": "https://pdf.test/inv-40",
+        }
+    ]
+    text = _layout(monkeypatch, invoices=invoices)
+    assert "/subscriptions/factures/inv-40/pdf" in text
+    assert "/subscriptions/factures/zip" in text
+    assert text.count("target='_blank'") >= 2

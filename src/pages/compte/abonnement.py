@@ -418,6 +418,9 @@ def _invoices_section(user_id: int):
         outline=True,
         size="sm",
         disabled=not has_invoices,
+        # target="_blank" : sans ça, le routeur clientside de Dash intercepte le
+        # premier clic sur cette route Flask interne et affiche son 404.
+        target="_blank",
     )
     header = html.Div(
         [html.H3("Mes factures", className="mb-0"), zip_btn],
@@ -456,6 +459,8 @@ def _invoice_row(inv) -> html.Div:
             href=f"/subscriptions/factures/{inv['handle']}/pdf",
             color="link",
             size="sm",
+            # target="_blank" : voir zip_btn (route Flask interne, sinon 404 Dash).
+            target="_blank",
         )
     else:
         action = html.Span("—", className="text-muted")
