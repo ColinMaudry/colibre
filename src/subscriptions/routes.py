@@ -215,8 +215,12 @@ def invoice_pdf(handle: str):
         return "Facture indisponible", 502
     if invoice.get("customer") != cust:
         return "Facture introuvable", 404
+    download_url = invoice.get("download_url")
+    if not download_url:
+        # Facture annulée (state "cancelled") : Frisbii ne fournit pas de PDF.
+        return "Facture introuvable", 404
     try:
-        pdf, filename = client.download_invoice_pdf(invoice["download_url"])
+        pdf, filename = client.download_invoice_pdf(download_url)
     except client.FrisbiiError:
         logger.exception("Frisbii : téléchargement du PDF de %s", handle)
         return "Facture indisponible", 502
@@ -249,7 +253,10 @@ def invoices_zip():
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         for inv in downloadable:
             try:
-                pdf, filename = client.download_invoice_pdf(inv["download_url"])
+                # Timeout court par PDF : borne le temps total du ZIP (12 × 5 s).
+                pdf, filename = client.download_invoice_pdf(
+                    inv["download_url"], timeout=client.LIST_TIMEOUT
+                )
             except client.FrisbiiError:
                 logger.warning(
                     "ZIP factures : PDF de %s sauté (échec téléchargement)",

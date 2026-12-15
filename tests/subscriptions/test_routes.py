@@ -531,7 +531,7 @@ def test_zip_contient_les_12_dernieres_telechargeables(logged_in_client, monkeyp
     factures = [_facture(f"inv-{i}", with_pdf=(i not in (3, 7))) for i in range(1, 15)]
     monkeypatch.setattr(frisbii_client, "list_invoices", lambda cust: factures)
 
-    def download(url):
+    def download(url, timeout=None):
         handle = url.rsplit("/", 1)[-1]
         return (b"%PDF-" + handle.encode(), f"IN-2026-{handle}.pdf")
 
@@ -556,7 +556,7 @@ def test_zip_saute_un_pdf_en_echec(logged_in_client, monkeypatch):
     factures = [_facture(f"inv-{i}") for i in range(1, 4)]
     monkeypatch.setattr(frisbii_client, "list_invoices", lambda cust: factures)
 
-    def download(url):
+    def download(url, timeout=None):
         if url.endswith("inv-2"):
             raise frisbii_client.FrisbiiError(500, "boom")
         handle = url.rsplit("/", 1)[-1]
@@ -579,3 +579,43 @@ def test_zip_aucune_facture_404(logged_in_client, monkeypatch):
 def test_zip_sans_login_redirect(sub_app):
     resp = sub_app.test_client().get("/subscriptions/factures/zip")
     assert resp.status_code in (302, 401)
+
+
+def test_invoice_pdf_sans_download_url_404(logged_in_client, monkeypatch):
+    """Facture cancelled : pas de download_url -> 404, pas de 500 (KeyError)."""
+    client, uid = logged_in_client
+    from src.subscriptions import handles
+
+    cust = handles.customer_handle(uid)
+    monkeypatch.setattr(
+        frisbii_client,
+        "get_invoice",
+        lambda h: _facture(h, with_pdf=False, customer=cust),
+    )
+    called = []
+
+    def download(url, **kwargs):
+        called.append(url)
+        return (b"%PDF", "x.pdf")
+
+    monkeypatch.setattr(frisbii_client, "download_invoice_pdf", download)
+    resp = client.get("/subscriptions/factures/inv-4/pdf")
+    assert resp.status_code == 404
+    assert called == []
+
+
+def test_zip_utilise_un_timeout_court_par_pdf(logged_in_client, monkeypatch):
+    """Chaque PDF du ZIP est téléchargé avec un timeout court (borne globale du ZIP)."""
+    client, uid = logged_in_client
+    factures = [_facture(f"inv-{i}") for i in range(1, 4)]
+    monkeypatch.setattr(frisbii_client, "list_invoices", lambda cust: factures)
+    timeouts = []
+
+    def download(url, timeout=None):
+        timeouts.append(timeout)
+        return (b"%PDF", url.rsplit("/", 1)[-1] + ".pdf")
+
+    monkeypatch.setattr(frisbii_client, "download_invoice_pdf", download)
+    resp = client.get("/subscriptions/factures/zip")
+    assert resp.status_code == 200
+    assert timeouts == [5.0, 5.0, 5.0]

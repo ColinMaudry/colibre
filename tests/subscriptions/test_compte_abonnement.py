@@ -538,3 +538,11 @@ def test_section_erreur_api_message_discret(monkeypatch):
     assert "Les factures ne sont pas disponibles pour le moment." in text
     # le reste de la page est intact
     assert "Abonnement" in text
+
+
+def test_section_exception_inattendue_message_discret(monkeypatch):
+    """Toute exception de l'appel liste (pas seulement FrisbiiError) doit
+    afficher le message discret sans casser la page (« jamais de 500 »)."""
+    text = _layout(monkeypatch, invoices_exc=ValueError("boom"))
+    assert "Les factures ne sont pas disponibles pour le moment." in text
+    assert "Abonnement" in text

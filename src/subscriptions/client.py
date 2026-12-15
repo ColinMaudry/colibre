@@ -53,7 +53,10 @@ def _call(
     if resp.status_code >= 400:
         print(resp.text)
         raise FrisbiiError(resp.status_code, resp.text)
-    return resp.json()
+    try:
+        return resp.json()
+    except ValueError as exc:  # JSONDecodeError : 200 non décodable (page d'erreur proxy, réponse tronquée)
+        raise FrisbiiError(0, f"Réponse non JSON : {resp.text[:200]}") from exc
 
 
 def get_customer(handle: str) -> dict:
@@ -157,9 +160,10 @@ def change_subscription(
     )
 
 
-# Timeout dédié à la liste des factures : elle est appelée à chaque chargement
-# de /compte/abonnement, une panne Frisbii ne doit pas bloquer la page 15 s.
-_LIST_TIMEOUT = 5.0
+# Timeout court pour les appels appelée à chaque chargement de page ou en boucle
+# (liste des factures dans layout(), chaque PDF du ZIP) : une panne Frisbii ne
+# doit pas bloquer la page ni le worker des dizaines de secondes.
+LIST_TIMEOUT = 5.0
 
 
 def list_invoices(customer_handle: str) -> list[dict]:
@@ -173,7 +177,7 @@ def list_invoices(customer_handle: str) -> list[dict]:
     invoices: list[dict] = []
     params: dict = {"customer": customer_handle, "from": "2020-01-01", "size": 100}
     while True:
-        data = _call("GET", "/v1/list/invoice", params=params, timeout=_LIST_TIMEOUT)
+        data = _call("GET", "/v1/list/invoice", params=params, timeout=LIST_TIMEOUT)
         content = data.get("content", [])
         invoices.extend(content)
         if not content or len(invoices) >= data.get("count", 0):
@@ -186,16 +190,18 @@ def get_invoice(handle: str) -> dict:
     return _call("GET", f"/v1/invoice/{handle}")
 
 
-def download_invoice_pdf(download_url: str) -> tuple[bytes, str]:
+def download_invoice_pdf(
+    download_url: str, timeout: float | None = None
+) -> tuple[bytes, str]:
     """Télécharge le PDF d'une facture via son `download_url` (auth Basic requise).
 
     Renvoie (contenu PDF, nom de fichier) : le nom vient du
     `content-disposition` de Frisbii (`IN-2026-00041.pdf`), fallback
-    `facture.pdf`.
+    `facture.pdf`. `timeout` permet de borner les téléchargements en boucle (ZIP).
     """
     try:
         resp = httpx.request(
-            "GET", download_url, auth=(_api_key(), ""), timeout=_TIMEOUT
+            "GET", download_url, auth=(_api_key(), ""), timeout=timeout or _TIMEOUT
         )
     except httpx.RequestError as exc:
         raise FrisbiiError(0, str(exc)) from exc

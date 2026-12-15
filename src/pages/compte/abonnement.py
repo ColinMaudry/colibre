@@ -404,8 +404,10 @@ def _invoices_section(user_id: int):
     cust = handles.customer_handle(user_id)
     try:
         invoices = frisbii_client.list_invoices(cust)
-    except frisbii_client.FrisbiiError:
-        logger.warning("Frisbii : liste des factures de %s impossible", cust)
+    except Exception:
+        # Toute erreur (Frisbii ou inattendue) : message discret dans la
+        # section, jamais de 500 sur la page compte.
+        logger.exception("Frisbii : liste des factures de %s impossible", cust)
         invoices = None
 
     has_invoices = bool(invoices)

@@ -329,3 +329,20 @@ def test_download_invoice_pdf_erreur_leve_frisbii_error(fake_httpx):
     with pytest.raises(client.FrisbiiError) as exc_info:
         client.download_invoice_pdf("https://pdf.test/inv-40")
     assert exc_info.value.status_code == 500
+
+
+def test_list_invoices_reponse_200_non_json_leve_frisbii_error(fake_httpx):
+    """Un 200 non décodable (page d'erreur proxy, réponse tronquée) doit lever
+    FrisbiiError, pas JSONDecodeError — sinon toute la page compte 500."""
+    import json as _json
+
+    class BadJsonResponse:
+        status_code = 200
+        text = "<html>proxy error</html>"
+
+        def json(self):
+            raise _json.JSONDecodeError("Expecting value", "<html>", 0)
+
+    fake_httpx["queue"].append(BadJsonResponse())
+    with pytest.raises(client.FrisbiiError):
+        client.list_invoices("colibre-1")
