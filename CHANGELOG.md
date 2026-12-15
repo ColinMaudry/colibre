@@ -1,3 +1,8 @@
+#### 3.5.0
+
+- ajout de la liste des factures dans la page [Mon compte => Abonnement](https://colibre.fr/compte/abonnement)
+- correction du problème dans le téléchargement des fichiers Excel
+
 #### 3.4.0
 
 - ajout des données d'appels d'offres ([Tableau](https://colibre.fr/tableau?donnees=appels-doffres) et fiches acheteurs)

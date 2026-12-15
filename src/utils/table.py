@@ -330,7 +330,10 @@ def write_styled_excel(df: pl.DataFrame, buffer, worksheet: str = "DECP") -> Non
 
 def write_styled_excel_sheets(sheets: dict[str, pl.DataFrame], buffer) -> None:
     """Classeur Excel stylé, une feuille par entrée `{nom: df}`, dans l'ordre."""
-    wb = xlsxwriter.Workbook(buffer, {"default_format_properties": {"text_wrap": True}})
+    wb = xlsxwriter.Workbook(
+        buffer,
+        {"default_format_properties": {"text_wrap": True}, "remove_timezone": True},
+    )
     try:
         for worksheet, df in sheets.items():
             col_widths = {
