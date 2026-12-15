@@ -484,7 +484,25 @@ def test_section_visible_avec_entetes_sans_factures(monkeypatch):
     assert "Aucune facture pour le moment." in text
     assert "/subscriptions/factures/zip" in text
     # bouton ZIP désactivé quand il n'y a aucune facture
-    assert "btn btn-outline-secondary btn-sm disabled" in text
+    assert "disabled=True" in text
+
+
+def test_section_utilise_le_style_epure_des_vues(monkeypatch):
+    """Le tableau des factures reprend le style des lignes de /compte/vues :
+    en-tête fw-bold + lignes en divs flex, pas de dbc.Table bordé."""
+    invoices = [
+        {
+            "handle": "inv-40",
+            "created": "2026-12-07T15:25:01.403+00:00",
+            "amount_ex_vat": 5000,
+            "state": "settled",
+            "download_url": "https://pdf.test/inv-40",
+        }
+    ]
+    text = _layout(monkeypatch, invoices=invoices)
+    assert "facture-row" in text  # lignes en divs flex
+    assert "fw-bold" in text  # en-tête en gras, comme views_table
+    assert "bordered" not in text  # plus de tableau bordé
 
 
 def test_section_affiche_les_factures(monkeypatch):
@@ -512,8 +530,9 @@ def test_section_affiche_les_factures(monkeypatch):
     assert "Paiement échoué" in text
     assert "/subscriptions/factures/inv-40/pdf" in text
     assert "/subscriptions/factures/inv-12/pdf" in text
-    # bouton ZIP actif (pas de classe disabled accolée)
-    assert "className='btn btn-outline-secondary btn-sm'" in text
+    # bouton ZIP actif (pas désactivé)
+    assert "/subscriptions/factures/zip" in text
+    assert "disabled=True" not in text
 
 
 def test_section_facture_sans_pdf_affiche_tiret(monkeypatch):

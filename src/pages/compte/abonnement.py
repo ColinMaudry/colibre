@@ -411,64 +411,63 @@ def _invoices_section(user_id: int):
         invoices = None
 
     has_invoices = bool(invoices)
-    zip_btn = html.A(
+    zip_btn = dbc.Button(
         "Télécharger les 12 dernières factures (ZIP)",
         href="/subscriptions/factures/zip",
-        className="btn btn-outline-secondary btn-sm"
-        + ("" if has_invoices else " disabled"),
-        **({} if has_invoices else {"aria-disabled": "true", "tabIndex": -1}),
+        color="secondary",
+        outline=True,
+        size="sm",
+        disabled=not has_invoices,
     )
     header = html.Div(
         [html.H3("Mes factures", className="mb-0"), zip_btn],
         className="d-flex align-items-center justify-content-between mb-3 mt-5",
     )
 
-    head = html.Thead(
-        html.Tr(
-            [html.Th("Date"), html.Th("Montant HT"), html.Th("Statut"), html.Th("PDF")]
-        )
+    # Style épuré des lignes de /compte/vues (views_table) : en-tête fw-bold,
+    # lignes en divs flex, pas de tableau bordé.
+    entete = html.Div(
+        [
+            html.Span("Date", className="flex-grow-1"),
+            html.Span("Montant HT"),
+            html.Span("Statut"),
+            html.Span("PDF"),
+        ],
+        className="facture-row d-flex align-items-center gap-2 mb-2 fw-bold",
     )
     if invoices is None:
-        rows = [
-            html.Tr(
-                html.Td(
-                    "Les factures ne sont pas disponibles pour le moment.",
-                    colSpan=4,
-                    className="text-muted",
-                )
-            )
-        ]
+        message = html.Div(
+            "Les factures ne sont pas disponibles pour le moment.",
+            className="text-muted",
+        )
     elif not invoices:
-        rows = [
-            html.Tr(
-                html.Td(
-                    "Aucune facture pour le moment.", colSpan=4, className="text-muted"
-                )
-            )
-        ]
+        message = html.Div("Aucune facture pour le moment.", className="text-muted")
     else:
-        rows = [
-            html.Tr(
-                [
-                    html.Td(_format_date_annee(inv.get("created"))),
-                    html.Td(_format_montant_ht(inv.get("amount_ex_vat"))),
-                    html.Td(_statut_facture(inv.get("state")), className="text-muted"),
-                    html.Td(
-                        html.A(
-                            "Télécharger",
-                            href=f"/subscriptions/factures/{inv['handle']}/pdf",
-                        )
-                        if inv.get("download_url")
-                        else "—"
-                    ),
-                ]
-            )
-            for inv in invoices
-        ]
-    table = dbc.Table(
-        [head, html.Tbody(rows)], bordered=True, hover=True, size="sm", responsive=True
+        message = html.Div([_invoice_row(inv) for inv in invoices])
+    # En-tête toujours rendu, même sans facture : l'utilisateur repère où
+    # seront ses factures.
+    return html.Div([header, entete, message])
+
+
+def _invoice_row(inv) -> html.Div:
+    if inv.get("download_url"):
+        action = dbc.Button(
+            "Télécharger",
+            href=f"/subscriptions/factures/{inv['handle']}/pdf",
+            color="link",
+            size="sm",
+        )
+    else:
+        action = html.Span("—", className="text-muted")
+    return html.Div(
+        [
+            html.Span(_format_date_annee(inv.get("created")), className="flex-grow-1"),
+            html.Span(_format_montant_ht(inv.get("amount_ex_vat"))),
+            html.Span(_statut_facture(inv.get("state")), className="text-muted"),
+            action,
+        ],
+        className="facture-row d-flex align-items-center gap-2 mb-2",
     )
-    return html.Div([header, table])
 
 
 def _tous_abonnes_banner():
