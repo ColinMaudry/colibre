@@ -1,9 +1,13 @@
+from datetime import datetime
+
 import dash_bootstrap_components as dbc
 from dash import Input, Output, State, callback, dcc, html, register_page
 from flask_login import current_user
 
 from src.pages._compte_shell import account_guard, account_shell
-from src.subscriptions import db, plans
+from src.subscriptions import client as frisbii_client
+from src.subscriptions import db, handles, plans
+from src.utils import logger
 from src.utils.frontend import format_datetime_french
 
 register_page(
@@ -362,6 +366,109 @@ def _toggle_resiliation(_, __, is_open):
     return not is_open
 
 
+def _format_date_annee(created) -> str:
+    """Date de facturation au format JJ/MM/AAAA (l'horodatage Frisbii est en UTC,
+    c'est la date d'émission officielle de la facture : pas de conversion)."""
+    try:
+        d = datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return str(created)
+    return f"{d.day:02d}/{d.month:02d}/{d.year:04d}"
+
+
+def _format_montant_ht(amount_ex_vat) -> str:
+    """Montant HT en centimes (champ Frisbii `amount_ex_vat`) → « 50,00 € HT »."""
+    if amount_ex_vat is None:
+        return "—"
+    return f"{amount_ex_vat / 100:.2f}".replace(".", ",") + " € HT"
+
+
+def _statut_facture(state) -> str:
+    if not state or state == "settled":
+        return ""
+    return {
+        "failed": "Paiement échoué",
+        "cancelled": "Annulée",
+        "dunning": "En relance",
+        "pending": "En attente de paiement",
+    }.get(state, state)
+
+
+def _invoices_section(user_id: int):
+    """Section « Mes factures » : toujours rendue (en-têtes compris), même sans
+    facture, pour que l'utilisateur repère où seront ses factures (#155).
+
+    Liste lue en live depuis l'API Frisbii à chaque chargement ; une erreur API
+    affiche un message discret dans la section sans casser la page.
+    """
+    cust = handles.customer_handle(user_id)
+    try:
+        invoices = frisbii_client.list_invoices(cust)
+    except frisbii_client.FrisbiiError:
+        logger.warning("Frisbii : liste des factures de %s impossible", cust)
+        invoices = None
+
+    has_invoices = bool(invoices)
+    zip_btn = html.A(
+        "Télécharger les 12 dernières factures (ZIP)",
+        href="/subscriptions/factures/zip",
+        className="btn btn-outline-secondary btn-sm"
+        + ("" if has_invoices else " disabled"),
+        **({} if has_invoices else {"aria-disabled": "true", "tabIndex": -1}),
+    )
+    header = html.Div(
+        [html.H3("Mes factures", className="mb-0"), zip_btn],
+        className="d-flex align-items-center justify-content-between mb-3 mt-5",
+    )
+
+    head = html.Thead(
+        html.Tr(
+            [html.Th("Date"), html.Th("Montant HT"), html.Th("Statut"), html.Th("PDF")]
+        )
+    )
+    if invoices is None:
+        rows = [
+            html.Tr(
+                html.Td(
+                    "Les factures ne sont pas disponibles pour le moment.",
+                    colSpan=4,
+                    className="text-muted",
+                )
+            )
+        ]
+    elif not invoices:
+        rows = [
+            html.Tr(
+                html.Td(
+                    "Aucune facture pour le moment.", colSpan=4, className="text-muted"
+                )
+            )
+        ]
+    else:
+        rows = [
+            html.Tr(
+                [
+                    html.Td(_format_date_annee(inv.get("created"))),
+                    html.Td(_format_montant_ht(inv.get("amount_ex_vat"))),
+                    html.Td(_statut_facture(inv.get("state")), className="text-muted"),
+                    html.Td(
+                        html.A(
+                            "Télécharger",
+                            href=f"/subscriptions/factures/{inv['handle']}/pdf",
+                        )
+                        if inv.get("download_url")
+                        else "—"
+                    ),
+                ]
+            )
+            for inv in invoices
+        ]
+    table = dbc.Table(
+        [head, html.Tbody(rows)], bordered=True, hover=True, size="sm", responsive=True
+    )
+    return html.Div([header, table])
+
+
 def _tous_abonnes_banner():
     from src.utils import TOUS_ABONNES
 
@@ -419,5 +526,6 @@ def layout(**query):
     else:
         body.append(_no_sub_view(False, row))
 
+    body.append(_invoices_section(current_user.id))
     body.append(_salaire_modal)
     return account_shell("abonnement", html.Div(body))

@@ -13,12 +13,19 @@ def _layout(
     trial_active=False,
     trial_ends_at=None,
     tous_abonnes=False,
+    invoices=None,
+    invoices_exc=None,
     **query,
 ):
     """Rend layout() en cablant db.get_current/trial_active/trial_ends_at et en
     court-circuitant account_guard (déjà testé par ailleurs dans
-    tests/test_compte_shell.py) pour isoler le dispatch d'état de layout()."""
+    tests/test_compte_shell.py) pour isoler le dispatch d'état de layout().
+
+    `list_invoices` est toujours mocké (jamais d'appel réseau depuis un test) :
+    liste `invoices` fournie, `[]` par défaut, ou exception `invoices_exc`.
+    """
     from src.pages.compte import abonnement as compte_abonnement
+    from src.subscriptions import client as frisbii_client
     from src.subscriptions import db as sub_db
 
     monkeypatch.setattr(compte_abonnement, "account_guard", lambda *a, **k: None)
@@ -27,6 +34,16 @@ def _layout(
     monkeypatch.setattr(sub_db, "get_current", lambda uid: row)
     monkeypatch.setattr(sub_db, "trial_active", lambda uid: trial_active)
     monkeypatch.setattr(sub_db, "trial_ends_at", lambda uid: trial_ends_at)
+    if invoices_exc is not None:
+
+        def _raise(cust):
+            raise invoices_exc
+
+        monkeypatch.setattr(frisbii_client, "list_invoices", _raise)
+    else:
+        monkeypatch.setattr(
+            frisbii_client, "list_invoices", lambda cust: invoices or []
+        )
     return str(compte_abonnement.layout(**query))
 
 
@@ -457,3 +474,67 @@ def test_feedback_maj_succes():
 
     text = str(compte_abonnement._feedback({"maj": "succes"}))
     assert "Votre abonnement a été mis à jour." in text
+
+
+def test_section_visible_avec_entetes_sans_factures(monkeypatch):
+    text = _layout(monkeypatch, invoices=[])
+    assert "Mes factures" in text
+    for entete in ("Date", "Montant HT", "Statut", "PDF"):
+        assert entete in text
+    assert "Aucune facture pour le moment." in text
+    assert "/subscriptions/factures/zip" in text
+    # bouton ZIP désactivé quand il n'y a aucune facture
+    assert "btn btn-outline-secondary btn-sm disabled" in text
+
+
+def test_section_affiche_les_factures(monkeypatch):
+    invoices = [
+        {
+            "handle": "inv-40",
+            "created": "2026-12-07T15:25:01.403+00:00",
+            "amount_ex_vat": 5000,
+            "state": "settled",
+            "download_url": "https://pdf.test/inv-40",
+        },
+        {
+            "handle": "inv-12",
+            "created": "2026-09-07T14:25:00.589+00:00",
+            "amount_ex_vat": 2000,
+            "state": "failed",
+            "download_url": "https://pdf.test/inv-12",
+        },
+    ]
+    text = _layout(monkeypatch, invoices=invoices)
+    assert "07/12/2026" in text
+    assert "07/09/2026" in text
+    assert "50,00 € HT" in text
+    assert "20,00 € HT" in text
+    assert "Paiement échoué" in text
+    assert "/subscriptions/factures/inv-40/pdf" in text
+    assert "/subscriptions/factures/inv-12/pdf" in text
+    # bouton ZIP actif (pas de classe disabled accolée)
+    assert "className='btn btn-outline-secondary btn-sm'" in text
+
+
+def test_section_facture_sans_pdf_affiche_tiret(monkeypatch):
+    invoices = [
+        {
+            "handle": "inv-4",
+            "created": "2026-07-27T19:10:00+00:00",
+            "amount_ex_vat": 2400,
+            "state": "cancelled",
+            "download_url": None,
+        }
+    ]
+    text = _layout(monkeypatch, invoices=invoices)
+    assert "Annulée" in text
+    assert "/subscriptions/factures/inv-4/pdf" not in text
+
+
+def test_section_erreur_api_message_discret(monkeypatch):
+    from src.subscriptions import client as frisbii_client
+
+    text = _layout(monkeypatch, invoices_exc=frisbii_client.FrisbiiError(500, "boom"))
+    assert "Les factures ne sont pas disponibles pour le moment." in text
+    # le reste de la page est intact
+    assert "Abonnement" in text
